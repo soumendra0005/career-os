@@ -1,0 +1,33 @@
+# Career OS — Architecture
+
+## Overview
+
+Career OS is a lightweight, local-first career management system designed to run comfortably on ~8 GB RAM and 4 GB GPU VRAM without Docker or Ollama.
+
+## Core Stack (Current / Planned)
+
+| Layer | Technology | Status |
+|---|---|---|
+| Runtime | Python 3.13.9 (`.venv/`) | Ready |
+| UI | Streamlit | Planned |
+| Persistence | SQLite | Planned |
+| Testing | `pytest` | Planned |
+| Workflow Automation | `n8n` (via `npm`) | Deferred to later phase |
+| Version Control | Git + private GitHub repo | Ready |
+
+## Planned Specialized Capabilities (Future Skills & Modules)
+
+Each capability will be implemented as a functional module alongside its `.agents/skills/<name>/SKILL.md` runbook:
+
+1. **Learning & Skill Assessment** — Track study goals, skill gaps, and progress.
+2. **Portfolio Development** — Plan, build, and document technical portfolio projects.
+3. **Job Discovery & Scoring** — Organize role criteria and score opportunities locally.
+4. **Resume Customization** — Tailor resumes truthfully against verified experience.
+5. **Application Tracking** — Manage application statuses, dates, and follow-ups.
+6. **Interview Preparation** — Practice questions, rubrics, and post-interview notes.
+7. **System Maintenance** — SQLite backups, cleanup, and environment health checks.
+
+## Data Boundary
+
+- **Tracked (sanitized):** `AGENTS.md`, `.agents/rules/`, `.agents/skills/`, `docs/`, source code, tests, dependency manifests.
+- **Local / Private (gitignored):** `/local/`, `.venv/`, `.env`, `*.db`, `logs/`, `resumes/`, `applications/`, `node_modules/`, `.n8n/`.
