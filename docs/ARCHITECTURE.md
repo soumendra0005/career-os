@@ -9,9 +9,10 @@ Career OS is a lightweight, local-first career management system designed to run
 | Layer | Technology | Status |
 |---|---|---|
 | Runtime | Python 3.13.9 (`.venv/`) | Ready |
-| UI | Streamlit | Planned |
-| Persistence | SQLite | Planned |
-| Testing | `pytest` | Planned |
+| Package Layout | `src/career_os` (editable install via `pyproject.toml`) | Phase 3.1 |
+| UI | Streamlit `1.68.0` (`127.0.0.1`, telemetry disabled) | Phase 3.1 (minimal scaffold) |
+| Persistence | SQLite (built-in `sqlite3`) | Planned (Phase 3.2) |
+| Testing | `pytest` `9.2.0` | Phase 3.1 (smoke tests) |
 | Workflow Automation | `n8n` (via `npm`) | Deferred to later phase |
 | Version Control | Git + private GitHub repo | Ready |
 

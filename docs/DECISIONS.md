@@ -7,3 +7,5 @@
 | ADR-003 | 2026-12-19 | Local Git identity with GitHub no-reply email; private repo | Protects privacy and keeps commits scoped to this repository. | Accepted |
 | ADR-004 | 2026-12-19 | Lightweight stack: Python + Streamlit + SQLite (no Docker/Ollama) | Fits ~8 GB usable RAM / 4 GB VRAM hardware budget; `n8n` deferred to a later phase. | Accepted |
 | ADR-005 | 2026-12-19 | Separate native Antigravity config (`AGENTS.md`, `.agents/`) from `docs/` and gitignored `/local/` | Leverages native discovery and progressive disclosure while keeping private career data out of Git. | Accepted |
+| ADR-006 | 2026-12-19 | `src/`-based editable package (`pyproject.toml`) with `streamlit==1.68.0`, `pytest==9.2.0`, and `requirements-lock.txt` | Clean imports without `sys.path` hacks, minimal direct dependencies, reproducible Windows / Python 3.13 lock snapshot. | Accepted |
+| ADR-007 | 2026-12-20 | Register `ui` pytest marker and exclude UI tests by default (`-m 'not ui'`) | Keeps routine test runs fast and deterministic; automated Streamlit `AppTest` runs separately with bounded execution. | Accepted |

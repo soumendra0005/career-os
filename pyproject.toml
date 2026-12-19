@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "career-os"
+version = "0.1.0"
+description = "Lightweight local-first personal career management workspace."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "streamlit==1.68.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -m 'not ui'"
+markers = [
+    "ui: Streamlit AppTest UI smoke tests (excluded by default; run with bounded timeout)",
+]
