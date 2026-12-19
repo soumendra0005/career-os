@@ -1,13 +1,16 @@
-"""Read-only runtime health and environment status helpers."""
+"""Read-only runtime health and database status helpers."""
 
 from __future__ import annotations
 
 import platform
+import sqlite3
 import sys
 from typing import Any
 
 from career_os import __version__
 from career_os.config import AppConfig
+from career_os.db.connection import open_connection
+from career_os.db.migrations import LATEST_SCHEMA_VERSION, get_schema_version
 
 
 def _get_streamlit_version() -> str:
@@ -20,8 +23,38 @@ def _get_streamlit_version() -> str:
         return "not installed"
 
 
+def _inspect_database(config: AppConfig) -> dict[str, Any]:
+    """Inspect the local SQLite database strictly read-only."""
+    db_path = config.db_path
+    exists = db_path.is_file()
+    info: dict[str, Any] = {
+        "exists": exists,
+        "connected": False,
+        "initialized": False,
+        "schema_version": 0,
+        "expected_schema_version": LATEST_SCHEMA_VERSION,
+        "file_size_bytes": db_path.stat().st_size if exists else None,
+        "error": None,
+    }
+    if not exists:
+        return info
+
+    try:
+        with open_connection(db_path, read_only=True, enable_wal=False) as conn:
+            conn.execute("SELECT 1").fetchone()
+            version = get_schema_version(conn)
+            info["connected"] = True
+            info["schema_version"] = version
+            info["initialized"] = version > 0
+    except sqlite3.Error as exc:
+        info["error"] = str(exc)
+
+    return info
+
+
 def get_health_status(config: AppConfig) -> dict[str, Any]:
     """Collect factual, read-only runtime health and storage path status."""
+    db_info = _inspect_database(config)
     return {
         "app_name": "Career OS",
         "app_version": __version__,
@@ -36,8 +69,11 @@ def get_health_status(config: AppConfig) -> dict[str, Any]:
             "data_dir_exists": config.data_dir.exists(),
             "logs_dir": str(config.logs_dir),
             "logs_dir_exists": config.logs_dir.exists(),
+            "backups_dir": str(config.backups_dir),
+            "backups_dir_exists": config.backups_dir.exists(),
             "db_path": str(config.db_path),
-            "db_exists": config.db_path.exists(),
+            "db_exists": db_info["exists"],
         },
-        "database_initialized": config.db_path.exists(),
+        "database": db_info,
+        "database_initialized": db_info["initialized"],
     }

@@ -58,16 +58,18 @@ To run Streamlit UI (`AppTest`) tests explicitly (use a bounded timeout in autom
 
 ## Current Implemented Features & Limitations
 
-- **Implemented (Phase 3.1):**
+- **Implemented (Phase 3.1–3.2):**
   - `src/career_os` editable package with `AppConfig` (`pathlib`-based, `CAREER_OS_ROOT` override, no import-time filesystem writes)
-  - Read-only `health.py` runtime and path inspection helper
+  - `src/career_os/db/` SQLite persistence layer using built-in `sqlite3` (connection management with FK enforcement & WAL mode, atomic forward-only versioned migrations, `backup_database` helper)
+  - Initial schema (v1): `schema_migrations`, `app_settings`, `goals`, `tasks` (stored under gitignored `local/data/career_os.db`)
+  - Read-only `health.py` runtime and database status helper
   - Minimal Streamlit UI with **Overview**, **System Health**, and clearly labeled placeholders for planned modules
   - `.streamlit/config.toml` configured for localhost binding, XSRF protection, and disabled telemetry
-  - `pytest` smoke tests (including `AppTest` navigation checks)
+  - 14 passing core `pytest` tests (`tests/test_config.py`, `tests/test_app_smoke.py`, `tests/test_db.py`)
 - **Not Yet Implemented:**
-  - SQLite schema & persistence layer (Phase 3.2)
   - Dashboard & richer navigation (Phase 3.3)
   - Goals & Tasks CRUD (Phase 3.4)
+  - Automated UI testing stabilization (Phase 3.5)
   - Specialized modules (Learning, Portfolio, Job Discovery, Resume Workspace, Applications, Interview Preparation, Automation)
 
 ## Security & Privacy

@@ -6,6 +6,7 @@ import streamlit as st
 
 from career_os import __version__
 from career_os.config import load_config
+from career_os.db import UnsupportedSchemaVersionError, initialize_database
 from career_os.health import get_health_status
 
 NAV_ITEMS = (
@@ -33,20 +34,23 @@ PLANNED_MODULES: dict[str, str] = {
 }
 
 
-def render_overview() -> None:
+def render_overview(db_ready: bool) -> None:
     """Render the Overview page with honest empty states."""
     st.header("Overview")
     st.write(
         "Welcome to **Career OS**, a lightweight, local-first personal career "
         "management workspace."
     )
-    st.info(
-        "Phase 3.1 application scaffold is running. SQLite persistence "
-        "(Phase 3.2) and task/goal management (Phase 3.4) are not yet implemented."
-    )
+    if db_ready:
+        st.success(
+            "Local SQLite database persistence is initialized and ready. "
+            "Task/goal CRUD (Phase 3.4) and the full dashboard (Phase 3.3) are not yet implemented."
+        )
+    else:
+        st.warning("Local SQLite database could not be initialized. Check System Health for details.")
     st.subheader("Workspace Summary")
     st.caption(
-        "No metrics are displayed yet because local database tables have not been initialized."
+        "No metrics are displayed yet because goal and task records have not been added."
     )
 
 
@@ -55,18 +59,23 @@ def render_system_health() -> None:
     st.header("System Health")
     config = load_config()
     status = get_health_status(config)
+    db = status["database"]
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("App Version", status["app_version"])
     col2.metric("Python", status["python_version"])
     col3.metric("Streamlit", status["streamlit_version"])
+    col4.metric("Schema Version", f"v{db['schema_version']}" if db["schema_version"] else "none")
 
-    st.subheader("Runtime Details")
+    st.subheader("Runtime & Database Status")
     st.write(f"**Platform:** `{status['platform']}`")
-    st.write(
-        "**Database Initialized:** "
-        + ("Yes" if status["database_initialized"] else "No (deferred to Phase 3.2)")
-    )
+    st.write(f"**Database Available:** {'Yes' if db['exists'] else 'No'}")
+    st.write(f"**Database Connectivity:** {'Connected' if db['connected'] else 'Not connected'}")
+    st.write(f"**Database Initialized:** {'Yes' if db['initialized'] else 'No'}")
+    if db["file_size_bytes"] is not None:
+        st.write(f"**Database File Size:** {db['file_size_bytes']} bytes")
+    if db["error"]:
+        st.error(f"Database error: {db['error']}")
 
     st.subheader("Configured Local Paths")
     paths = status["paths"]
@@ -74,6 +83,7 @@ def render_system_health() -> None:
         ("Local Directory", "local_dir", "local_dir_exists"),
         ("Data Directory", "data_dir", "data_dir_exists"),
         ("Logs Directory", "logs_dir", "logs_dir_exists"),
+        ("Backups Directory", "backups_dir", "backups_dir_exists"),
         ("SQLite Database Path", "db_path", "db_exists"),
     ):
         state = "exists" if paths[exists_key] else "not created yet"
@@ -92,6 +102,14 @@ def main() -> None:
     st.set_page_config(page_title="Career OS", layout="wide")
     st.title("Career OS")
 
+    config = load_config()
+    db_ready = False
+    try:
+        initialize_database(config.db_path)
+        db_ready = True
+    except UnsupportedSchemaVersionError as exc:
+        st.error(str(exc))
+
     with st.sidebar:
         st.header("Navigation")
         selected = st.radio("Go to", NAV_ITEMS, index=0, label_visibility="collapsed")
@@ -99,7 +117,7 @@ def main() -> None:
         st.caption(f"Career OS v{__version__} · Local-first")
 
     if selected == "Overview":
-        render_overview()
+        render_overview(db_ready=db_ready)
     elif selected == "System Health":
         render_system_health()
     else:

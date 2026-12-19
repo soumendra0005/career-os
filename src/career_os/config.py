@@ -26,6 +26,7 @@ class AppConfig:
     local_dir: Path
     data_dir: Path
     logs_dir: Path
+    backups_dir: Path
     db_path: Path
 
     def ensure_directories(self) -> None:
@@ -33,6 +34,7 @@ class AppConfig:
         self.local_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.logs_dir.mkdir(parents=True, exist_ok=True)
+        self.backups_dir.mkdir(parents=True, exist_ok=True)
 
 
 def load_config(project_root: Path | str | None = None) -> AppConfig:
@@ -45,6 +47,7 @@ def load_config(project_root: Path | str | None = None) -> AppConfig:
     local_dir = root / "local"
     data_dir = local_dir / "data"
     logs_dir = local_dir / "logs"
+    backups_dir = local_dir / "backups"
     db_path = data_dir / "career_os.db"
 
     return AppConfig(
@@ -52,5 +55,6 @@ def load_config(project_root: Path | str | None = None) -> AppConfig:
         local_dir=local_dir,
         data_dir=data_dir,
         logs_dir=logs_dir,
+        backups_dir=backups_dir,
         db_path=db_path,
     )
