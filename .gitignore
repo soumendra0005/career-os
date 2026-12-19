@@ -1,0 +1,104 @@
+# ==============================================================================
+# Career OS — .gitignore
+# Protect secrets, personal data, local databases, caches, and generated files.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Python virtual environments & caches
+# ------------------------------------------------------------------------------
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ------------------------------------------------------------------------------
+# Environment variables, secrets, API keys & credentials
+# ------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+*token*.json
+secrets/
+credentials/
+
+# ------------------------------------------------------------------------------
+# Databases & local data stores
+# ------------------------------------------------------------------------------
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+data/private/
+
+# ------------------------------------------------------------------------------
+# Logs & temporary files
+# ------------------------------------------------------------------------------
+logs/
+*.log
+*.tmp
+*.temp
+*.bak
+
+# ------------------------------------------------------------------------------
+# Personal resumes, cover letters & job application data
+# ------------------------------------------------------------------------------
+resumes/
+applications/
+cover_letters/
+personal_data/
+private/
+exports/
+*.resume.*
+*resume*.pdf
+*resume*.docx
+*cv*.pdf
+*cv*.docx
+
+# ------------------------------------------------------------------------------
+# Node.js & npm
+# ------------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ------------------------------------------------------------------------------
+# n8n local data & workflows with credentials
+# ------------------------------------------------------------------------------
+.n8n/
+n8n-data/
+n8n_data/
+
+# ------------------------------------------------------------------------------
+# IDE-specific personal settings & OS metadata
+# ------------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db
+Desktop.ini
+.DS_Store
