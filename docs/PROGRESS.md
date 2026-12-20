@@ -8,6 +8,8 @@
 
 - **Phase 2.2:** Persistent Project Intelligence Configuration committed (`44d4a86`) and runtime rule/skill discovery validated in a fresh Antigravity session.
 
+- **Phase 2.4 — Cross-Agent Interoperability:** Codex loaded `AGENTS.md` and discovered the on-demand handover skill. The four rule files required explicit reads in the validation session. Added loading instructions and single-writer guidance (ADR-010).
+
 - **Phase 3.1 — Application Scaffold & Dependencies:** Complete (`83d2bf6`; manual browser acceptance passed; 6 core `pytest` tests passing; `AppTest` UI test deferred to Phase 3.5; `.venv` disk usage 368.9 MB; idle Streamlit RAM unverified).
 
 - **Phase 3.2 — SQLite Persistence and Database Foundation:** Complete (`427366f`; manual browser verification passed; 14 core `pytest` tests passing in 1.79s; backup helper hardened; single-process local-first startup documented).

@@ -13,6 +13,15 @@ Career OS is a lightweight, local-first personal career management and automatio
 - **Human-in-the-Loop:** Always obtain explicit user approval before paid API usage, new software/dependency installation, credential changes, external transmissions of sensitive data, job application submissions, destructive operations, significant architecture changes, or unapproved Git commits/pushes.
 - **Lightweight & Incremental:** Optimize for limited local RAM (~8 GB) and modest GPU VRAM (4 GB). Prefer incremental, testable changes over premature complexity.
 
+## Cross-Agent Instructions
+
+- Follow instructions already loaded through native discovery or earlier in the session without rereading them.
+- At session initialization, read `.agents/rules/operating-rules.md` and `.agents/rules/model-and-resource-policy.md`.
+- Before architecture-related work, read `.agents/rules/architecture-guidelines.md`.
+- Before implementation or testing, read `.agents/rules/coding-and-testing.md`.
+- Use the existing `session-handover` skill when resuming or handing off a development session.
+- Keep one writer per file across Codex and Antigravity. Coordinate the handoff before switching writers.
+
 ## Key Pointers
 
 - Rules: `.agents/rules/` (`operating-rules.md`, `model-and-resource-policy.md`, `architecture-guidelines.md`, `coding-and-testing.md`)
