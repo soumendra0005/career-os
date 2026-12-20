@@ -1,4 +1,4 @@
-"""Career OS Streamlit application (Phase 3.3 dashboard and navigation)."""
+"""Career OS Streamlit application."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from career_os.dashboard import (
 from career_os.db import UnsupportedSchemaVersionError, initialize_database
 from career_os.db.migrations import TASK_STATUSES
 from career_os.health import get_health_status
+from career_os.planning_page import page_goals_and_tasks
 
 STATUS_LABELS: dict[str, str] = {
     "todo": "To Do",
@@ -32,7 +33,6 @@ PRIORITY_LABELS: dict[str, str] = {
 }
 
 PLANNED_MODULES: dict[str, str] = {
-    "Goals & Tasks": "Planned for Phase 3.4 — create, update, and track goals and tasks in SQLite.",
     "Learning": "Planned — track study goals, skill gaps, and progress locally.",
     "Portfolio": "Planned — plan, build, and document technical portfolio projects.",
     "Job Discovery": "Planned — organize role criteria and score opportunities locally.",
@@ -62,10 +62,8 @@ def _render_task_list(tasks: tuple, empty_message: str) -> None:
     for task in tasks:
         priority_label = PRIORITY_LABELS.get(task.priority, task.priority.title())
         status_label = STATUS_LABELS.get(task.status, task.status.title())
-        due_part = f" · Due `{task.due_date}`" if task.due_date else ""
-        st.markdown(
-            f"- **{task.title}** (`{priority_label}` · {status_label}{due_part})"
-        )
+        due_part = f" · Due {task.due_date}" if task.due_date else ""
+        st.text(f"• {task.title} ({priority_label} · {status_label}{due_part})")
 
 
 def page_overview() -> None:
@@ -119,7 +117,7 @@ def page_overview() -> None:
         st.subheader("Task Status Distribution")
         total_tasks = sum(snapshot.task_distribution.values())
         if total_tasks == 0:
-            st.caption("No tasks recorded yet. Task management will be added in Phase 3.4.")
+            st.caption("No tasks recorded yet. Add one in Goals & Tasks.")
         else:
             for status_key in TASK_STATUSES:
                 count = snapshot.task_distribution.get(status_key, 0)
@@ -206,7 +204,7 @@ def main() -> None:
         "WORKSPACE": [
             st.Page(page_overview, title="Overview", icon=":material/dashboard:", default=True),
             st.Page(
-                _make_placeholder_page("Goals & Tasks"),
+                page_goals_and_tasks,
                 title="Goals & Tasks",
                 icon=":material/check_circle:",
             ),

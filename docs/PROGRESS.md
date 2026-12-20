@@ -16,13 +16,14 @@
 
 - **Phase 3.3 — Dashboard and Navigation:** Complete (manual browser verification passed; 18 core `pytest` tests passing in 2.33s; `AppTest` UI test deferred to Phase 3.5).
 
+- **Phase 3.4 — Goals and Task Management:** Complete. Transactional SQLite services, native forms, filters and Overview integration. Core pytest with durations recorded 24 passed and 1 UI deselected in 1.94s. The user confirmed all 12 manual checks passed, including persistence, validation, editing, filtering, duplicate prevention, completion, reopening, archival, cancellation and dashboard integration.
+
 ## Current Phase
 
-- **Phase 3.3 complete.** Ready to begin **Phase 3.4 — Task and goal management**.
+- **Phase 3.4 complete.** Phase 3.5 has not started.
 
 ## Upcoming / Planned
 
-- **Phase 3.4:** Task and goal management.
 - **Phase 3.5:** Testing and stabilization.
 - Implement future specialized skills alongside their functional modules:
   1. Learning & Skill Assessment
