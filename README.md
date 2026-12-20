@@ -58,16 +58,13 @@ To run Streamlit UI (`AppTest`) tests explicitly (use a bounded timeout in autom
 
 ## Current Implemented Features & Limitations
 
-- **Implemented (Phase 3.1–3.2):**
+- **Implemented (Phase 3.1–3.3):**
   - `src/career_os` editable package with `AppConfig` (`pathlib`-based, `CAREER_OS_ROOT` override, no import-time filesystem writes)
-  - `src/career_os/db/` SQLite persistence layer using built-in `sqlite3` (connection management with FK enforcement & WAL mode, atomic forward-only versioned migrations, `backup_database` helper)
-  - Initial schema (v1): `schema_migrations`, `app_settings`, `goals`, `tasks` (stored under gitignored `local/data/career_os.db`)
-  - Read-only `health.py` runtime and database status helper
-  - Minimal Streamlit UI with **Overview**, **System Health**, and clearly labeled placeholders for planned modules
-  - `.streamlit/config.toml` configured for localhost binding, XSRF protection, and disabled telemetry
-  - 14 passing core `pytest` tests (`tests/test_config.py`, `tests/test_app_smoke.py`, `tests/test_db.py`)
+  - `src/career_os/db/` SQLite persistence layer using built-in `sqlite3` (connection management with FK enforcement & WAL mode, atomic forward-only versioned migrations, hardened `backup_database` helper)
+  - `src/career_os/dashboard.py` read-only Overview query service (active goals, pending/completed/overdue tasks, today's priorities, upcoming 7-day deadlines, task status distribution)
+  - Native grouped `st.navigation()` + `st.Page()` UI with dark theme (`.streamlit/config.toml`), **Overview** command center, redesigned **System Health**, and clearly labeled placeholders for planned modules
+  - 18 passing core `pytest` tests (`tests/test_config.py`, `tests/test_app_smoke.py`, `tests/test_db.py`, `tests/test_dashboard.py`)
 - **Not Yet Implemented:**
-  - Dashboard & richer navigation (Phase 3.3)
   - Goals & Tasks CRUD (Phase 3.4)
   - Automated UI testing stabilization (Phase 3.5)
   - Specialized modules (Learning, Portfolio, Job Discovery, Resume Workspace, Applications, Interview Preparation, Automation)

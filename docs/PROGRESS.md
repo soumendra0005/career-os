@@ -10,15 +10,16 @@
 
 - **Phase 3.1 — Application Scaffold & Dependencies:** Complete (`83d2bf6`; manual browser acceptance passed; 6 core `pytest` tests passing; `AppTest` UI test deferred to Phase 3.5; `.venv` disk usage 368.9 MB; idle Streamlit RAM unverified).
 
-- **Phase 3.2 — SQLite Persistence and Database Foundation:** Complete (manual browser verification passed; 14 core `pytest` tests passing in 1.79s; backup helper hardened to refuse overwriting source DB or existing backup files; single-process local-first startup assumption documented with `busy_timeout = 5000`; `AppTest` UI test remains deferred to Phase 3.5).
+- **Phase 3.2 — SQLite Persistence and Database Foundation:** Complete (`427366f`; manual browser verification passed; 14 core `pytest` tests passing in 1.79s; backup helper hardened; single-process local-first startup documented).
+
+- **Phase 3.3 — Dashboard and Navigation:** Complete (manual browser verification passed; 18 core `pytest` tests passing in 2.33s; `AppTest` UI test deferred to Phase 3.5).
 
 ## Current Phase
 
-- **Phase 3.2 complete.** Ready to begin **Phase 3.3 — Dashboard and navigation**.
+- **Phase 3.3 complete.** Ready to begin **Phase 3.4 — Task and goal management**.
 
 ## Upcoming / Planned
 
-- **Phase 3.3:** Dashboard and navigation.
 - **Phase 3.4:** Task and goal management.
 - **Phase 3.5:** Testing and stabilization.
 - Implement future specialized skills alongside their functional modules:
