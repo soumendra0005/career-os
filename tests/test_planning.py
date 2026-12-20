@@ -7,6 +7,7 @@ import pytest
 from career_os.dashboard import get_dashboard_snapshot
 from career_os.db import initialize_database
 from career_os.planning import Planner
+from career_os.planning_page import _calendar_date
 
 
 @pytest.fixture
@@ -14,6 +15,30 @@ def planner(tmp_path):
     path = tmp_path / "test.db"
     initialize_database(path)
     return Planner(path)
+
+
+@pytest.mark.parametrize("kind,field", [("goal", "target_date"), ("task", "due_date")])
+def test_calendar_round_trip(planner, kind, field):
+    create = getattr(planner, f"create_{kind}")
+    update = getattr(planner, f"update_{kind}")
+    get = getattr(planner, f"get_{kind}")
+    empty = create("Optional", **{field: None})
+    assert empty[field] is None and _calendar_date(empty[field]) is None
+    row = create("Calendar", **{field: date(2027, 1, 31)})
+    assert get(row["id"])[field] == "2027-01-31"
+    for iso in ("2000-02-29", "2027-01-31", "2028-02-29", "2050-12-31"):
+        selected = _calendar_date(iso)
+        assert selected == date.fromisoformat(iso)
+        update(row["id"], **{field: selected})
+        assert get(row["id"])[field] == iso
+    update(row["id"], **{field: None})
+    assert get(row["id"])[field] is None
+    update(row["id"], **{field: "2027-01-31"})
+    for invalid in ("2027-02-29", "1900-02-29", "2027-04-31", "31/01/2027",
+                    "20270131", "", datetime(2027, 1, 31)):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            update(row["id"], **{field: invalid})
+    assert get(row["id"])[field] == "2027-01-31"
 
 
 def test_persistence_and_assignment(planner):

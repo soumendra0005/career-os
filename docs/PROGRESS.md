@@ -18,9 +18,11 @@
 
 - **Phase 3.4 — Goals and Task Management:** Complete. Transactional SQLite services, native forms, filters and Overview integration. Core pytest with durations recorded 24 passed and 1 UI deselected in 1.94s. The user confirmed all 12 manual checks passed, including persistence, validation, editing, filtering, duplicate prevention, completion, reopening, archival, cancellation and dashboard integration.
 
+- **Phase 3.4 calendar refinement** completed after `6e944b6`. The user confirmed 10/10 calendar checks passed. Latest core pytest recorded 26 passed and 1 UI deselected in 2.51s. The reported rejection of `2027-01-31` could not be reproduced. Its cause remains unknown. Regression tests cover this date for both goals and tasks, leap years, clearing and ISO persistence.
+
 ## Current Phase
 
-- **Phase 3.4 complete.** Phase 3.5 has not started.
+- **Phase 3.4 complete**, including calendar refinement. Phase 3.5 has not started.
 
 ## Upcoming / Planned
 

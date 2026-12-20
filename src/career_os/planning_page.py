@@ -1,6 +1,7 @@
 """Native Streamlit forms for the local planner."""
 
 import sqlite3
+from datetime import date
 
 import streamlit as st
 
@@ -11,6 +12,10 @@ from career_os.planning import Planner
 
 def _label(value: str) -> str:
     return value.replace("_", " ").title()
+
+
+def _calendar_date(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value else None
 
 
 def _editor(planner: Planner, kind: str, row: dict, goals: dict) -> None:
@@ -30,12 +35,16 @@ def _editor(planner: Planner, kind: str, row: dict, goals: dict) -> None:
             "Status", statuses, statuses.index(row.get("status", statuses[0])),
             format_func=_label, key=prefix + "-status",
         )
-        day = right.text_input(
-            _label(date_key), row.get(date_key) or "", placeholder="YYYY-MM-DD",
-            key=prefix + "-date",
+        # A None default keeps the native clear button available on edits too.
+        calendar_key = prefix + "-date"
+        if calendar_key not in st.session_state:
+            st.session_state[calendar_key] = _calendar_date(row.get(date_key))
+        day = right.date_input(
+            f"{_label(date_key)} (optional)", value=None, key=calendar_key,
+            min_value=date.min, max_value=date.max, format="DD/MM/YYYY",
         )
         fields = dict(title=title, description=description, status=status)
-        fields[date_key] = day.strip() or None
+        fields[date_key] = day
         if task:
             fields["priority"] = left.selectbox(
                 "Priority", TASK_PRIORITIES,
@@ -92,13 +101,17 @@ def _workspace(planner: Planner) -> None:
     selected = {}
     if rows:
         display = []
+        date_label = "Due" if task else "Target"
         for row in rows:
             item = {"ID": row["id"], "Title": row["title"], "Status": _label(row["status"])}
             if task:
                 item.update(Priority=_label(row["priority"]), Goal=goals[row["goal_id"] or 0])
-            item["Due" if task else "Target"] = row["due_date" if task else "target_date"]
+            item[date_label] = _calendar_date(row["due_date" if task else "target_date"])
             display.append(item)
-        st.dataframe(display, hide_index=True, width="stretch")
+        st.dataframe(
+            display, hide_index=True, width="stretch",
+            column_config={date_label: st.column_config.DateColumn(format="DD/MM/YYYY")},
+        )
         labels = {0: f"New {kind}"}
         labels.update({r["id"]: f"#{r['id']} {r['title']}" for r in rows})
         record_id = st.selectbox(

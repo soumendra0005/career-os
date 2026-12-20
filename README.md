@@ -63,8 +63,8 @@ To run Streamlit UI (`AppTest`) tests explicitly (use a bounded timeout in autom
   - `src/career_os/db/` SQLite persistence layer using built-in `sqlite3` (connection management with FK enforcement & WAL mode, atomic forward-only versioned migrations, hardened `backup_database` helper)
   - `src/career_os/dashboard.py` read-only Overview query service (active goals, pending/completed/overdue tasks, today's priorities, upcoming 7-day deadlines, task status distribution)
   - Native grouped `st.navigation()` + `st.Page()` UI with dark theme (`.streamlit/config.toml`), **Overview** command center, redesigned **System Health**, and clearly labeled placeholders for planned modules
-  - **Goals & Tasks** supports creation, editing, assignment and filters. Enter optional dates as YYYY-MM-DD. Lists show earliest dates first, undated records last, then task priority and record ID. Set a goal to Archived or a task to Cancelled to retain history. Archiving leaves linked tasks unchanged.
-  - 24 passing core tests including SQLite planner and Overview integration.
+  - **Goals & Tasks** supports creation, editing, assignment and filters. Pick an optional target or due date from the calendar (DD/MM/YYYY). Leave it blank or clear it before saving to remove a date. Lists show earliest dates first, undated records last, then task priority and record ID. Set a goal to Archived or a task to Cancelled to retain history. Archiving leaves linked tasks unchanged.
+  - 26 passing core tests including calendar conversion, SQLite planner and Overview integration.
 - **Not Yet Implemented:**
   - Automated UI testing stabilization (Phase 3.5)
   - Specialized modules (Learning, Portfolio, Job Discovery, Resume Workspace, Applications, Interview Preparation, Automation)

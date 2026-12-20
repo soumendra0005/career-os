@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import streamlit as st
 
 from career_os import __version__
@@ -62,7 +64,9 @@ def _render_task_list(tasks: tuple, empty_message: str) -> None:
     for task in tasks:
         priority_label = PRIORITY_LABELS.get(task.priority, task.priority.title())
         status_label = STATUS_LABELS.get(task.status, task.status.title())
-        due_part = f" · Due {task.due_date}" if task.due_date else ""
+        due_part = (
+            f" · Due {date.fromisoformat(task.due_date):%d/%m/%Y}" if task.due_date else ""
+        )
         st.text(f"• {task.title} ({priority_label} · {status_label}{due_part})")
 
 
@@ -77,7 +81,7 @@ def page_overview() -> None:
 
     if db_ready:
         snapshot: DashboardSnapshot = get_dashboard_snapshot(config.db_path)
-        st.success(f"Local workspace ready · Reference date: `{snapshot.reference_date.isoformat()}`")
+        st.success(f"Local workspace ready · Reference date: `{snapshot.reference_date:%d/%m/%Y}`")
     else:
         snapshot = empty_snapshot()
         st.warning(db_error or "Local SQLite database is unavailable. Check System Health.")
@@ -103,8 +107,8 @@ def page_overview() -> None:
         with st.container(border=True):
             st.subheader("Upcoming Deadlines")
             st.caption(
-                f"Pending tasks due from `{(snapshot.reference_date.isoformat())}` (exclusive) "
-                f"through `{snapshot.upcoming_end_date.isoformat()}` (inclusive)."
+                f"Pending tasks due from `{snapshot.reference_date:%d/%m/%Y}` (exclusive) "
+                f"through `{snapshot.upcoming_end_date:%d/%m/%Y}` (inclusive)."
             )
             _render_task_list(
                 snapshot.upcoming_deadlines,

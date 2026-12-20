@@ -99,6 +99,10 @@ class Planner:
             values["title"] = values["title"].strip()
             if not values["title"]:
                 raise ValueError("Enter a title.")
+            date_key = "target_date" if table == "goals" else "due_date"
+            # Calendar inputs return dates. Keep datetime and noncanonical strings invalid.
+            if type(values[date_key]) is date:
+                values[date_key] = values[date_key].isoformat()
             _validate(table, values)
             now = utc_now_iso()
             values["updated_at"] = now
