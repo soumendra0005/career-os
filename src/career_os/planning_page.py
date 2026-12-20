@@ -8,6 +8,7 @@ import streamlit as st
 from career_os.config import load_config
 from career_os.db.migrations import GOAL_STATUSES, TASK_PRIORITIES, TASK_STATUSES
 from career_os.planning import Planner
+from career_os.health import database_error_message
 
 
 def _label(value: str) -> str:
@@ -132,7 +133,7 @@ def _workspace(planner: Planner) -> None:
 def page_goals_and_tasks() -> None:
     st.title("Goals & Tasks")
     if not st.session_state.get("db_ready"):
-        st.warning("Database unavailable. Check System Health.")
+        st.error(st.session_state.get("db_error") or "Database unavailable. Check System Health.")
         return
     notice = st.session_state.pop("planner_notice", None)
     if notice:
@@ -141,5 +142,5 @@ def page_goals_and_tasks() -> None:
         _workspace(Planner(load_config().db_path))
     except (ValueError, LookupError) as exc:
         st.error(str(exc))
-    except sqlite3.Error:
-        st.error("Could not access the local database. Check System Health and retry.")
+    except (sqlite3.Error, OSError) as exc:
+        st.error(database_error_message(exc))

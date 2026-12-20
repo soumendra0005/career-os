@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from career_os.dashboard import format_bytes, get_dashboard_snapshot
 from career_os.db import initialize_database, open_connection, transaction
 from career_os.db.migrations import TASK_STATUSES, utc_now_iso
@@ -26,13 +28,11 @@ def test_empty_database_metrics(tmp_path: Path) -> None:
     assert snap.upcoming_deadlines == ()
 
 
-def test_missing_database_is_read_only_and_returns_zeroed_snapshot(tmp_path: Path) -> None:
+def test_missing_database_is_not_an_empty_workspace(tmp_path: Path) -> None:
     db_path = tmp_path / "nonexistent" / "career_os.db"
-    snap = get_dashboard_snapshot(db_path, reference_date=date(2026, 12, 20))
-
+    with pytest.raises(FileNotFoundError, match="System Health"):
+        get_dashboard_snapshot(db_path, reference_date=date(2026, 12, 20))
     assert not db_path.exists()
-    assert snap.active_goals == 0
-    assert snap.pending_tasks == 0
 
 
 def test_mixed_statuses_overdue_today_upcoming_and_ordering(tmp_path: Path) -> None:

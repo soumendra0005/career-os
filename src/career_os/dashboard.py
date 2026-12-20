@@ -8,8 +8,8 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-from career_os.db.connection import open_connection
-from career_os.db.migrations import TASK_STATUSES
+from career_os.db.connection import open_connection, transaction
+from career_os.db.migrations import TASK_STATUSES, require_current_schema
 
 PENDING_STATUSES: tuple[str, ...] = ("todo", "in_progress", "blocked")
 _PENDING_PLACEHOLDERS = ", ".join("?" for _ in PENDING_STATUSES)
@@ -50,22 +50,6 @@ class DashboardSnapshot:
     upcoming_deadlines: tuple[TaskSummary, ...]
 
 
-def empty_snapshot(reference_date: date | None = None) -> DashboardSnapshot:
-    """Return a zeroed DashboardSnapshot when the database is unavailable."""
-    today = reference_date or date.today()
-    return DashboardSnapshot(
-        reference_date=today,
-        upcoming_end_date=today + timedelta(days=7),
-        active_goals=0,
-        pending_tasks=0,
-        completed_tasks=0,
-        overdue_tasks=0,
-        task_distribution={status: 0 for status in TASK_STATUSES},
-        todays_priorities=(),
-        upcoming_deadlines=(),
-    )
-
-
 def _row_to_task_summary(row: sqlite3.Row) -> TaskSummary:
     return TaskSummary(
         id=int(row["id"]),
@@ -99,9 +83,10 @@ def get_dashboard_snapshot(
 
     path = Path(db_path)
     if not path.is_file():
-        return empty_snapshot(reference_date=today)
+        raise FileNotFoundError("Database unavailable. Check the path in System Health.")
 
-    with open_connection(path, read_only=True, enable_wal=False) as conn:
+    with open_connection(path, read_only=True) as conn, transaction(conn):
+        require_current_schema(conn)
         active_goals = int(
             conn.execute(
                 "SELECT COUNT(*) FROM goals WHERE status = ?",

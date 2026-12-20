@@ -37,12 +37,15 @@ def connect(
             isolation_level=None,
         )
 
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute(f"PRAGMA busy_timeout = {int(busy_timeout_ms)};")
-
-    if enable_wal and not read_only and str(db_path) != ":memory:":
-        conn.execute("PRAGMA journal_mode = WAL;")
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute(f"PRAGMA busy_timeout = {int(busy_timeout_ms)};")
+        if enable_wal and not read_only and str(db_path) != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL;")
+    except BaseException:
+        conn.close()
+        raise
 
     return conn
 

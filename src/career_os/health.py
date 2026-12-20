@@ -10,7 +10,22 @@ from typing import Any
 from career_os import __version__
 from career_os.config import AppConfig
 from career_os.db.connection import open_connection
-from career_os.db.migrations import LATEST_SCHEMA_VERSION, get_schema_version
+from career_os.db.migrations import (
+    LATEST_SCHEMA_VERSION, UnsupportedSchemaVersionError, get_schema_version,
+    require_current_schema,
+)
+
+
+def database_error_message(exc: Exception) -> str:
+    """Give recovery steps without exposing raw filesystem errors."""
+    if isinstance(exc, UnsupportedSchemaVersionError):
+        return str(exc)
+    if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+        return "Database locked. Close other writers and retry."
+    if isinstance(exc, OSError) or "unable to open" in str(exc).lower():
+        return "Database unavailable. Check CAREER_OS_ROOT and folder permissions."
+    return ("Database access failed. Check the path and permissions in System Health. "
+            "If damaged, verify a backup in a separate folder.")
 
 
 def _get_streamlit_version() -> str:
@@ -26,28 +41,31 @@ def _get_streamlit_version() -> str:
 def _inspect_database(config: AppConfig) -> dict[str, Any]:
     """Inspect the local SQLite database strictly read-only."""
     db_path = config.db_path
-    exists = db_path.is_file()
     info: dict[str, Any] = {
-        "exists": exists,
+        "exists": False,
         "connected": False,
         "initialized": False,
         "schema_version": 0,
         "expected_schema_version": LATEST_SCHEMA_VERSION,
-        "file_size_bytes": db_path.stat().st_size if exists else None,
+        "file_size_bytes": None,
         "error": None,
     }
-    if not exists:
-        return info
-
     try:
+        if not db_path.is_file():
+            if db_path.exists():
+                info["error"] = "Expected a database file. Check the path in System Health."
+            return info
+        info["exists"] = True
+        info["file_size_bytes"] = db_path.stat().st_size
         with open_connection(db_path, read_only=True, enable_wal=False) as conn:
             conn.execute("SELECT 1").fetchone()
             version = get_schema_version(conn)
             info["connected"] = True
             info["schema_version"] = version
-            info["initialized"] = version > 0
-    except sqlite3.Error as exc:
-        info["error"] = str(exc)
+            require_current_schema(conn)
+            info["initialized"] = True
+    except (sqlite3.Error, OSError, UnsupportedSchemaVersionError, ValueError) as exc:
+        info["error"] = database_error_message(exc)
 
     return info
 

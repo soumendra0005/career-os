@@ -20,13 +20,14 @@
 
 - **Phase 3.4 calendar refinement** completed after `6e944b6`. The user confirmed 10/10 calendar checks passed. Latest core pytest recorded 26 passed and 1 UI deselected in 2.51s. The reported rejection of `2027-01-31` could not be reproduced. Its cause remains unknown. Regression tests cover this date for both goals and tasks, leap years, clearing and ISO persistence.
 
+- **Phase 3.5 — Application Stabilization and Foundation Readiness:** Complete from baseline `b40540d`. Core tests recorded 36 passed, 1 UI deselected in 2.87s. Isolated restore and failure checks passed. The user confirmed local AppTest (1 passed, 2 deselected in 3.53s) and [live lifecycle verification](STABILIZATION.md). Startup took 2.0713382 seconds. The server bound to loopback, created an isolated database and exited cleanly with port release.
+
 ## Current Phase
 
-- **Phase 3.4 complete**, including calendar refinement. Phase 3.5 has not started.
+- **Phase 3.5 and foundation readiness complete.** Phase 4 has not started.
 
 ## Upcoming / Planned
 
-- **Phase 3.5:** Testing and stabilization.
 - Implement future specialized skills alongside their functional modules:
   1. Learning & Skill Assessment
   2. Portfolio Development

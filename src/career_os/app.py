@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 
 import streamlit as st
@@ -10,13 +11,12 @@ from career_os import __version__
 from career_os.config import load_config
 from career_os.dashboard import (
     DashboardSnapshot,
-    empty_snapshot,
     format_bytes,
     get_dashboard_snapshot,
 )
 from career_os.db import UnsupportedSchemaVersionError, initialize_database
 from career_os.db.migrations import TASK_STATUSES
-from career_os.health import get_health_status
+from career_os.health import database_error_message, get_health_status
 from career_os.planning_page import page_goals_and_tasks
 
 STATUS_LABELS: dict[str, str] = {
@@ -45,16 +45,16 @@ PLANNED_MODULES: dict[str, str] = {
 }
 
 
-def _ensure_database_ready() -> tuple[bool, str | None]:
+def _ensure_database_ready(*, previously_present: bool = False) -> tuple[bool, str | None]:
     """Initialize the local SQLite database safely and report status."""
     config = load_config()
     try:
+        if previously_present and not config.db_path.is_file():
+            return False, "Database missing. Check the path in System Health before restarting."
         initialize_database(config.db_path)
         return True, None
-    except UnsupportedSchemaVersionError as exc:
-        return False, str(exc)
-    except Exception as exc:  # pragma: no cover - defensive runtime guard
-        return False, f"Database initialization error: {exc}"
+    except (sqlite3.Error, OSError, UnsupportedSchemaVersionError, ValueError) as exc:
+        return False, database_error_message(exc)
 
 
 def _render_task_list(tasks: tuple, empty_message: str) -> None:
@@ -79,12 +79,15 @@ def page_overview() -> None:
     st.title("Career OS")
     st.caption("Local-First Career Command Center")
 
-    if db_ready:
+    if not db_ready:
+        st.error(db_error or "Local SQLite database unavailable. Check System Health.")
+        return
+    try:
         snapshot: DashboardSnapshot = get_dashboard_snapshot(config.db_path)
-        st.success(f"Local workspace ready · Reference date: `{snapshot.reference_date:%d/%m/%Y}`")
-    else:
-        snapshot = empty_snapshot()
-        st.warning(db_error or "Local SQLite database is unavailable. Check System Health.")
+    except (sqlite3.Error, OSError, UnsupportedSchemaVersionError, ValueError) as exc:
+        st.error(database_error_message(exc))
+        return
+    st.success(f"Local workspace ready · Reference date: `{snapshot.reference_date:%d/%m/%Y}`")
 
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("Active Goals", snapshot.active_goals)
@@ -159,8 +162,9 @@ def page_system_health() -> None:
         c3.metric("Initialization", db_init)
         c4.metric("File Size", db_size)
 
-        if db["error"]:
-            st.error(f"Database error: {db['error']}")
+        error = db["error"] or st.session_state.get("db_error")
+        if error:
+            st.error(error)
 
     with st.container(border=True):
         st.subheader("Local Storage Status")
@@ -200,7 +204,12 @@ def main() -> None:
     """Configure native navigation and run the Career OS Streamlit application."""
     st.set_page_config(page_title="Career OS", layout="wide")
 
-    db_ready, db_error = _ensure_database_ready()
+    db_path = load_config().db_path
+    db_ready, db_error = _ensure_database_ready(
+        previously_present=st.session_state.get("known_database") == db_path
+    )
+    if db_ready:
+        st.session_state["known_database"] = db_path
     st.session_state["db_ready"] = db_ready
     st.session_state["db_error"] = db_error
 

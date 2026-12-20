@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 
 from career_os.db.connection import open_connection
 
@@ -27,17 +29,30 @@ def backup_database(
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backup_name = f"{source_path.stem}-{stamp}.db"
 
-    target_path = (target_dir / backup_name).resolve()
+    if not backup_name or Path(backup_name).name != backup_name or ":" in backup_name:
+        raise ValueError("Use a plain backup filename within the backup directory.")
+    target_path = target_dir / backup_name
     if target_path == source_path:
         raise ValueError("Backup destination cannot overwrite the source database.")
     if target_path.exists():
         raise FileExistsError(f"Backup destination already exists: {target_path}")
 
-    with open_connection(source_path, read_only=True, enable_wal=False) as src_conn:
-        dest_conn = sqlite3.connect(str(target_path))
-        try:
-            src_conn.backup(dest_conn)
-        finally:
-            dest_conn.close()
+    def check_busy(status: int, remaining: int, total: int) -> None:
+        # SQLite's backup API otherwise retries a blocked source indefinitely.
+        if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise sqlite3.OperationalError("Backup source locked. Close writers and retry.")
+
+    with TemporaryDirectory(dir=target_dir) as staging:
+        temporary = Path(staging) / "snapshot.db"
+        with open_connection(source_path, read_only=True) as source:
+            with open_connection(temporary, enable_wal=False) as destination:
+                source.backup(destination, progress=check_busy)
+                if destination.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("Backup integrity check failed.")
+        # Publish only a closed, verified copy. Never replace an existing file.
+        if os.name == "nt":
+            temporary.rename(target_path)
+        else:
+            os.link(temporary, target_path)
 
     return target_path

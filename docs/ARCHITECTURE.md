@@ -14,9 +14,15 @@ Career OS is a lightweight, local-first career management system designed to run
 | Goals & Tasks | `planning.py` validates changes and manages transactions. `db/planning.py` executes parameterized SQLite queries. | Form submissions rotate widget keys after commit. Overview reads committed rows via `dashboard.py`. |
 | Persistence | SQLite (built-in `sqlite3`, WAL mode, FK enforced) | Phase 3.2 (`src/career_os/db/`) |
 | Calendar dates | Native `st.date_input` calendars display DD/MM/YYYY. Editors load saved dates and allow clearing. The planner converts Python dates to ISO strings before validation. | Phase 3.4 complete. SQLite retains YYYY-MM-DD text or NULL. |
-| Testing | `pytest` `9.2.0` | Phase 3.4 (26 core tests, `ui` marker deferred) |
+| Testing | `pytest` `9.2.0` | [Phase 3.5 complete](STABILIZATION.md). 36 core tests, bounded AppTest and live lifecycle checks passed. |
 | Workflow Automation | `n8n` (via `npm`) | Deferred to later phase |
 | Version Control | Git + private GitHub repo | Ready |
+
+## Database reliability
+
+Startup checks the migration version and required columns before enabling WAL. A missing database can initialize a new workspace. If a previously opened database disappears during a session, the app reports it. Overview reads all metrics in one read transaction and suppresses counts on failure. System Health reports connectivity and schema compatibility separately.
+
+The backup helper takes an SQLite snapshot, checks integrity in a temporary directory and publishes the closed file without replacing an existing destination. The [recovery test](../tests/test_reliability.py) restores into a separate directory using the same helper. There is no in-place restore operation.
 
 ## Planned Specialized Capabilities (Future Skills & Modules)
 

@@ -15,7 +15,7 @@ TASK_PRIORITIES: tuple[str, ...] = ("low", "medium", "high", "urgent")
 
 
 class UnsupportedSchemaVersionError(RuntimeError):
-    """Raised when the database schema version is newer than this application supports."""
+    """Raised when the database schema is incompatible with the current operation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,15 +111,35 @@ def get_schema_version(conn: sqlite3.Connection) -> int:
     return int(version_row["version"])
 
 
+def require_current_schema(conn: sqlite3.Connection) -> None:
+    """Check compatibility and required columns without modifying the database."""
+    version = get_schema_version(conn)
+    if version != LATEST_SCHEMA_VERSION:
+        raise UnsupportedSchemaVersionError(
+            f"Database schema version {version} is unsupported. "
+            f"Use a compatible Career OS release (expected {LATEST_SCHEMA_VERSION})."
+        )
+    conn.execute("SELECT key, value, updated_at FROM app_settings LIMIT 0")
+    conn.execute("SELECT id, title, description, status, target_date, created_at, "
+                 "updated_at FROM goals LIMIT 0")
+    conn.execute("SELECT id, goal_id, title, description, status, priority, due_date, "
+                 "completed_at, created_at, updated_at FROM tasks LIMIT 0")
+
+
 def apply_migrations(conn: sqlite3.Connection) -> int:
     """Apply all pending migrations atomically and return the current schema version."""
-    _ensure_migrations_table(conn)
     current_version = get_schema_version(conn)
+    if current_version == 0 and conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' "
+        "AND name != 'schema_migrations' LIMIT 1"
+    ).fetchone():
+        raise sqlite3.DatabaseError("Unrecognized database. Check CAREER_OS_ROOT.")
+    _ensure_migrations_table(conn)
 
     if current_version > LATEST_SCHEMA_VERSION:
         raise UnsupportedSchemaVersionError(
             f"Database schema version {current_version} is newer than supported "
-            f"version {LATEST_SCHEMA_VERSION}."
+            f"version {LATEST_SCHEMA_VERSION}. Use a compatible Career OS release."
         )
 
     applied_versions = {
@@ -139,6 +159,7 @@ def apply_migrations(conn: sqlite3.Connection) -> int:
             )
         current_version = migration.version
 
+    require_current_schema(conn)
     return current_version
 
 
@@ -146,5 +167,8 @@ def initialize_database(db_path: Path | str) -> int:
     """Create parent directory if needed and apply pending migrations safely."""
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open_connection(path) as conn:
-        return apply_migrations(conn)
+    # Avoid changing the journal mode of an unrelated or incompatible database.
+    with open_connection(path, enable_wal=False) as conn:
+        version = apply_migrations(conn)
+        conn.execute("PRAGMA journal_mode = WAL")
+        return version
