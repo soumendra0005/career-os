@@ -10,12 +10,15 @@ trigger: always_on
 - Target machine: ~8 GB usable RAM and 4 GB GPU VRAM.
 - Prefer lightweight local services: Python 3.13 (`.venv`), Streamlit, and SQLite.
 - Do **not** install Docker or Ollama.
-- Defer `n8n` (via `npm`) to a later phase after core modules are stable.
+- Keep n8n inactive under ADR-011. See `docs/DECISIONS.md` for the approved stack.
 - Avoid unnecessary background daemons and heavy dependencies.
 
 ## Model & Quota Optimization
 
-- Assume finite model quotas; keep rule files concise and rely on progressive disclosure for skills.
+- Load mandatory rules and task-relevant context only. Reuse current context, inspect changes first and expand searches only when needed. Reference authoritative documents instead of copying them.
+- Match reasoning effort to complexity and risk. Prefer incremental edits and targeted checks during development. Run required regression and acceptance checks before completion.
+- Keep routine reports concise. Preserve necessary diagnostic evidence in ignored local storage, sanitize it and retrieve it only when needed.
+- Never trade security, privacy, approval requirements, correctness or required verification for token savings.
 - Do **not** introduce paid API services without explicit user approval.
 - Prefer free, open-source tools and local deterministic Python scripts over unnecessary LLM calls.
 - Load `local/career-profile.md` only when the task requires private career context.

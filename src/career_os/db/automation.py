@@ -104,12 +104,55 @@ class Repository:
             "SELECT * FROM automation_workflows WHERE handler_key=? AND revision=1", (handler,)
         ).fetchone()
 
-    def expired_manual_waits(self, now: int) -> list[sqlite3.Row]:
+    def due_schedules(self, now: int, limit: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """SELECT * FROM automation_schedules WHERE enabled=1 AND next_due_utc<=?
+               ORDER BY next_due_utc,id LIMIT ?""", (now, limit)
+        ).fetchall()
+
+    def schedules(self) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """SELECT s.*, w.handler_key FROM automation_schedules s
+               JOIN automation_workflows w ON w.id=s.workflow_id
+               ORDER BY s.enabled DESC,s.next_due_utc,s.id"""
+        ).fetchall()
+
+    def open_slot(self, schedule: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            f"SELECT * FROM automation_executions WHERE schedule_id=? AND state IN {ACTIVE}",
+            (schedule,),
+        ).fetchone()
+
+    def zones(self) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT DISTINCT zone FROM automation_schedules WHERE enabled=1"
+        )]
+
+    def pause_zone(self, zone: str) -> None:
+        self.conn.execute(
+            """UPDATE automation_schedules SET enabled=0,last_disposition='invalid_zone'
+               WHERE enabled=1 AND zone=?""", (zone,)
+        )
+
+    def next_wake(self) -> int | None:
+        return self.conn.execute(
+            """SELECT MIN(due) FROM (
+               SELECT MIN(next_due_utc) AS due FROM automation_schedules WHERE enabled=1
+               UNION ALL SELECT MIN(available_utc) FROM automation_executions
+                 WHERE state IN ('queued','retry_wait')
+               UNION ALL SELECT MIN(deadline_utc) FROM automation_executions
+                 WHERE state='awaiting_approval'
+               UNION ALL SELECT MIN(expires_utc) FROM automation_approvals
+                 WHERE state IN ('pending','granted'))"""
+        ).fetchone()[0]
+
+    def expired_waits(self, now: int) -> list[sqlite3.Row]:
         return self.conn.execute(
             """SELECT e.* FROM automation_executions e
-               LEFT JOIN automation_approvals a ON a.execution_id=e.id AND a.state='pending'
-               WHERE e.state='awaiting_approval' AND e.schedule_id IS NULL
-               AND (e.deadline_utc<=? OR a.expires_utc<=?) LIMIT 20""", (now, now)
+               LEFT JOIN automation_approvals a ON a.execution_id=e.id AND a.state IN ('pending','granted')
+               WHERE e.state IN ('queued','awaiting_approval','retry_wait')
+               AND (e.deadline_utc<=? OR a.expires_utc<=?) ORDER BY e.deadline_utc,e.id LIMIT 20""",
+            (now, now)
         ).fetchall()
 
     def active_attempt(self) -> sqlite3.Row | None:

@@ -24,6 +24,9 @@
 
 ## Current Phase
 
+- **Phase 4.4 — [Bounded scheduling, policy enforcement and single-use approvals](AUTOMATION.md#phase-44-bounded-scheduling) complete, 25/12/2026.** The user confirmed 39 local acceptance tests passed in 11.64s with a successful exit. Manual and scheduled work share the foreground worker and schema v2. Added one-time, interval and daily rules, bounded missed-slot handling, pause/resume/disable and CLI preview, approval, denial and revocation. No production activation.
+- Final integrity review added explicit approval withdrawal, moved the expiry check after the pre-dispatch stop check and blocked retries after recurring schedule disablement. The [isolated acceptance command](AUTOMATION.md#isolated-phase-44-acceptance) passed 39 tests in 13.03s. The final core run passed 144 tests with 1 UI deselected in 77.11s. Earlier separate UI evidence remains 1 passed and 2 deselected in 2.41s.
+
 - **Phase 4.3 — [Worker lifecycle and manual execution](AUTOMATION.md#phase-43-manual-worker) complete, 25/12/2026.** The user confirmed all 12 interactive checks passed, including physical Ctrl+C, persisted cancellation, exclusive ownership, heartbeat progression, duplicate prevention, preserved success history and disposable workspace cleanup. No production launch or schema change.
 
 - **Phase 4.3 final integrity review** — Fixed shutdown during claim, backward clock handling at completion, handler I/O exceptions and durable fault reporting. Verified equivalent Windows paths, competing workers, forced termination, protected crash retries, authorization and deadlines. Final isolated core suite passed 107 tests including 26 worker cases with 1 UI test deselected in 69.99s. No orphan test processes remained.
@@ -40,8 +43,7 @@
 
 Follow the [phase acceptance gates](AUTOMATION.md#implementation-milestones-and-acceptance-gates) in order.
 
-- **Next milestone — Phase 4.4** — Bounded schedules, policy enforcement and single-use approvals, pending separate authorization.
-- **4.5** — Automation and System Health integration, monitoring and resource validation.
+- **Next milestone — Phase 4.5** — Automation and System Health integration, monitoring and resource validation.
 
 - Implement future specialized skills alongside their functional modules:
   1. Learning & Skill Assessment
@@ -51,4 +53,4 @@ Follow the [phase acceptance gates](AUTOMATION.md#implementation-milestones-and-
   5. Application Tracking
   6. Interview Preparation
   7. System Maintenance
-- Keep n8n inactive. Phase 4.4 requires separate authorization.
+- Keep n8n inactive. Phase 4.5 requires separate authorization.

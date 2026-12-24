@@ -206,7 +206,7 @@ def test_consent_and_deadline(service):
     assert state(service, timed) == "timed_out"
 
 
-def test_unknown_and_invalid_input_rejected_and_schedules_ignored(service):
+def test_unknown_and_invalid_input_rejected_and_valid_schedule_claimed(service):
     other = Automation(service.path, {"elsewhere": Policy(False), "demo_wait": Policy(False, replay_safe=True)})
     unknown = other.enqueue(other.workflow("elsewhere"), uid())
     invalid = other.enqueue(other.workflow("demo_wait"), uid(), input_ref=uid())
@@ -215,7 +215,8 @@ def test_unknown_and_invalid_input_rejected_and_schedules_ignored(service):
     scheduled = service.record_slot(slot, when, when, None)
     cli("run", "--once")
     cli("run", "--once")
-    assert state(service, scheduled) == "queued"
+    cli("run", "--once")
+    assert state(service, scheduled) == "succeeded"
     assert state(service, unknown) == state(service, invalid) == "failed"
 
 

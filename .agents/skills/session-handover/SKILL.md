@@ -9,8 +9,8 @@ description: On-demand procedure for starting and ending Career OS development s
 
 ## Start of Session
 
-1. Read `docs/PROGRESS.md` to confirm the current phase and completed milestones.
-2. Read `local/session-handover.md` if it exists.
+1. Review the current phase and relevant milestones in `docs/PROGRESS.md`. Reuse already loaded, current context and check only changed sections.
+2. Consult `local/session-handover.md` if present. Resolve discrepancies against the current user instructions, approved decisions and working tree.
 3. Check Git branch, working tree status, and latest commit (`git branch -vv`, `git status`, `git log -1 --oneline`).
 4. Identify:
    - Current approved task
@@ -21,12 +21,6 @@ description: On-demand procedure for starting and ending Career OS development s
 
 ## End of Session
 
-1. Overwrite `local/session-handover.md` concisely (do not accumulate large histories) with:
-   - Completed tasks
-   - Modified files
-   - Tests/verifications performed and their exact results
-   - Unresolved issues / blockers
-   - Pending approvals
-   - Next recommended action
-2. Never write API keys, tokens, passwords, or secrets into `local/session-handover.md`.
-3. Update `docs/PROGRESS.md` and `docs/DECISIONS.md` if milestones or architectural decisions changed.
+1. Replace `local/session-handover.md` with a compact snapshot. Include the Git baseline, current state and affected files, key decisions or references, exact verification results, blockers, pending approvals and next action. Omit superseded history.
+2. Link to relevant documentation or sanitized local diagnostics when useful. Never include private record contents, credentials, keys, tokens or passwords.
+3. Update `docs/PROGRESS.md` for changed milestones and `docs/DECISIONS.md` for changed architectural decisions.

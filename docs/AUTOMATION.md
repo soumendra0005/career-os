@@ -72,7 +72,7 @@ The Phase 4.2 input digest pins the workflow revision, opaque input reference an
 | needs_review | Remains blocked until human reconciliation records verified success as succeeded, confirmed absence as failed or confirmed abandonment without effect as cancelled. Never transition directly to dispatch. |
 | succeeded, failed, cancelled, timed_out, expired, denied | Terminal. Keep immutable. A fresh request requires a new key and any applicable new approval. |
 
-**Approved expiration rule.** At or after the expiration second, a queued execution with an unused grant must mark the grant expired and return to awaiting_approval in one immediate transaction. If the execution deadline has arrived, expire both instead. Preserve the old record. Require a fresh approval ID and preview digest for another decision. The same check runs inside the claim transaction. Revalidate execution identity, decision actor, action scope, policy version, time window and execution deadline before single-use consumption. A pending undecided request that expires ends its execution. No background expiry loop runs in Phase 4.2.
+**Approved expiration rule.** At or after the expiration second, a queued execution with an unused grant must mark the grant expired and return to awaiting_approval in one immediate transaction. If the execution deadline has arrived, expire both instead. Preserve the old record. Require a fresh approval ID and preview digest for another decision. The same check runs inside the claim transaction. Revalidate execution identity, decision actor, action scope, policy version, time window and execution deadline before single-use consumption. A pending undecided request that expires ends its execution. The foreground worker checks pending expirations in bounded batches. Offline expiry is enforced on the next decision or claim.
 
 Cancellation is a timestamped request until acknowledged. Close pending or granted approvals on withdrawal or expiry in the same transaction. Revoke changed inputs and require a new request. Recheck approvals for retries without moving available_utc earlier. On restart, a provably uncommitted local attempt may follow the safe retry path. Mark its attempt interrupted even if the execution expires. Never infer that an external effect failed from a missing receipt.
 
@@ -236,12 +236,62 @@ The CLI uses `.venv/Scripts/python.exe -m career_os.worker` with one of the foll
 
 ### Contract and recovery
 
-Only fixed entries in `handlers.HANDLERS` can execute. Revision 1 requires empty configuration, no input reference and no schedule. A registry entry pairs a reviewed local callable with its consent and replay policy. No module paths, shell commands or evaluated expressions are accepted. The callable receives only a checkpoint function. Checkpoints revalidate ownership, active state, policy binding, consumed grant when required, deadlines and cancellation. The health check verifies these local database reads. The 18-second demo_wait checks at most one second apart. demo_failure records INTERNAL_ERROR without exception details. demo_consent waits for a human decision through the existing approval service. There is no automatic approval or CLI grant command.
+Only fixed entries in `handlers.HANDLERS` can execute. Revision 1 requires empty configuration and no input reference. Phase 4.4 accepts a validated scheduled occurrence or a manual submission. A registry entry pairs a reviewed local callable with its consent and replay policy. No module paths, shell commands or evaluated expressions are accepted. The callable receives only a checkpoint function. Checkpoints revalidate ownership, active state, policy binding, consumed grant when required, deadlines and cancellation. The health check verifies these local database reads. The 18-second demo_wait checks at most one second apart. demo_failure records INTERNAL_ERROR without exception details. demo_consent waits for a human decision through the existing approval service. The Phase 4.4 CLI provides explicit decisions. No automatic approval is available.
 
 The worker locks byte zero of the permanent sibling career_os.db.worker.lock before checking integrity and reconciling prior ownership. Never remove that file. A competing process exits on lock contention. Only the lock holder can recover prior attempts. Successful commits are retained. Abandoned attempts close as interrupted and count toward the retry budget. Known replay-safe demonstrations retry after 5 or 10 seconds within budget and deadline. Cancellation, deadline and exhausted attempts close safely. Unknown or changed contracts enter needs_review. A protected retry needs new consent. Inconsistent ownership aborts recovery atomically. No external side effects are supported.
 
-Heartbeat writes occur every 15 seconds while idle or within supported work. A claim or completion also updates the heartbeat. Age greater than 45 seconds warns of staleness without granting ownership. Backward clock observations invalidate live approvals and suspend dispatch. Correct the clock before restarting. An interrupted attempt is reconciled under the next lock. Idle waits are interruptible and capped at five seconds. SQLite waits can extend response time. Forced termination releases the OS lock. No hard interruption guarantee is made for a blocking in-process handler. No recurring schedules or scheduled executions are processed.
+Heartbeat writes occur every 15 seconds while idle or within supported work. A claim or completion also updates the heartbeat. Age greater than 45 seconds warns of staleness without granting ownership. Backward clock observations invalidate live approvals and suspend dispatch. Correct the clock before restarting. An interrupted attempt is reconciled under the next lock. Idle waits are interruptible and capped at five seconds. SQLite waits can extend response time. Forced termination releases the OS lock. No hard interruption guarantee is made for a blocking in-process handler. Phase 4.4 adds bounded scheduling to this same foreground loop.
 
 If shutdown is observed before the final claim check, the transaction rolls back including consent consumption. After commit, cancellation is cooperative. Handler exceptions close the attempt as a sanitized failure. Checkpoint storage failures stop dispatch and mark the owner faulted when SQLite is writable. When the database is unavailable, the heartbeat may remain stale until the next locked recovery. Clock reversal at completion prevents a false success and invalidates outstanding authorization. An interrupted attempt remains available for reconciliation by the next exclusive owner.
 
 Run the focused process tests from the repository root with `.venv/Scripts/python.exe -m pytest -q tests/test_worker.py`. Each test uses a pytest temporary root, child deadlines and process cleanup. The forced-exit harness bypasses Python cleanup and targets only its own child. The signal test raises SIGINT inside the child. Interactive console delivery is a manual acceptance step.
+
+## Phase 4.4 bounded scheduling
+
+The foreground worker resolves due schedules before making one claim per cycle. Both run and run --once use this path. Manual submissions retain their request UUID and remain eligible alongside scheduled requests. The worker uses the existing v2 ledger, with no system timer or automatic launch.
+
+Under BEGIN IMMEDIATE, order enabled schedules by next_due_utc then schedule UUID. Process at most 20 rows with at most one new execution per row. The schedule ID and intended UTC second form the unique request key. Creating the execution, counting skipped slots and moving the cursor commit or roll back together. Each claim is independently atomic. A full batch incurs a one-second interruptible delay. Idle waits consider the next cursor, available work, expirations and heartbeat, capped at five seconds. Missed intervals use integer division. Daily catch-up uses bounded calendar lookups. The earlier occurrence of a repeated daily time runs once. Nonexistent daily times are skipped.
+
+### Schedule commands
+
+These arguments follow `.venv/Scripts/python.exe -m career_os.worker` in a selected workspace. Only the four reviewed local demonstrations are registered.
+
+| Arguments | Behavior |
+|---|---|
+| `schedule health_check once --zone Asia/Kolkata --at 2027-01-15T09:00:00` | Resolve local ISO time to UTC. Reject a gap. For a repeated time specify --fold 0 or --fold 1. |
+| `schedule health_check interval --zone Asia/Kolkata --seconds 600` | First due after 600 seconds. Optional --at supplies a local anchor. Minimum 60 seconds. |
+| `schedule demo_consent daily --zone Asia/Kolkata --at 09:00` | Daily local HH:MM at or after creation. Each occurrence requires separate consent. |
+| `schedules` | Show ID, state, handler, kind, zone, next UTC epoch second, last disposition and missed count. |
+| `pause ID` and `resume ID` | Pause clears enabled but retains the cursor. Already created executions remain independent. Resume rechecks the zone and processes missed work under normal grace rules. |
+| `disable ID` | Clear enabled and the cursor. Cancel unstarted work and revoke live authorization. An already running handler can finish, but a disabled recurring rule cannot retry after a transient failure or crash. Unknown outcomes still require review. Use cancel with the execution ID to stop active work or a one-time request already emitted. Create a new schedule to replace a disabled rule. |
+
+Missing zones pause schedules without substitution. Default grace is 300 seconds, adjustable with --grace from 0 to 300. A one-time rule is disabled after its first disposition. Its execution remains eligible within first-start grace. Outstanding work for the same handler suppresses further occurrences. Clock reversal stops dispatch and invalidates grants.
+
+### Single-use review
+
+Use `status` to find an awaiting_approval execution. Run `preview EXECUTION_ID` to issue or view a pending record. Review the local operation, revision, execution ID, data scope, cost and expiration. Choose `approve APPROVAL_ID DIGEST` or `deny APPROVAL_ID DIGEST` using the values printed after Approval. The binding includes the scheduled occurrence, request key and execution deadline. Claim consumes the grant atomically with the attempt. Retries require fresh authorization. Cancel and resubmit stale requests. A denied or cancelled execution cannot be reopened. CLI access assumes a trusted local Windows account. No external operation is implemented or authorized.
+
+Use `revoke APPROVAL_ID` to withdraw a pending request or unused grant. Withdrawal cancels its execution and preserves the revoked record. The write transaction serializes withdrawal with claim. If consumption committed first, revoke is refused. Use execution cancellation for active work. Expiration takes precedence over withdrawal at the expiry boundary. An old ID cannot revoke a fresh grant.
+
+### Isolated Phase 4.4 acceptance
+
+**Accepted 25/12/2026.** The user confirmed all 39 isolated tests passed in 11.64s with a successful exit. The actual workspace database remained unchanged.
+
+Run from the repository root. The focused tests exercise the CLI and worker on pytest-owned synthetic workspaces, including simulated approval of local demonstrations.
+
+```powershell
+@'
+import os, subprocess, sys, tempfile
+with tempfile.TemporaryDirectory(prefix="career-os-44-") as root:
+    env = dict(os.environ, CAREER_OS_ROOT=root)
+    args = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+            "--basetemp", os.path.join(root, "cases"),
+            "tests/test_scheduling.py",
+            "tests/test_worker.py::test_crashed_protected_attempt_requires_new_grant",
+            "tests/test_worker.py::test_shutdown_abandons_no_running_attempt"]
+    sys.exit(subprocess.run(args, env=env, timeout=90).returncode)
+'@ | .venv/Scripts/python.exe -
+if ($LASTEXITCODE) { throw 'Phase 4.4 acceptance failed' }
+```
+
+Expect 39 passed on Windows. This covers all three rules, missed-run grace, pause and disable, UTC identities, DST, clock movements, competing passes, rollback, bounded waits, consent renewal, denial, revocation, tampering, replay, retry exhaustion, protected crash retry and cooperative shutdown via injected SIGINT. The temporary directory is removed on normal exit. Production activation, Streamlit controls and combined resource measurements remain deferred.

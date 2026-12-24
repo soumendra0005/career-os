@@ -61,6 +61,12 @@ def _approval_digest(scope: str, approval: Row) -> str:
     return _digest(scope, approval["id"], approval["requested_utc"], approval["expires_utc"])
 
 
+def _disabled_recurring(schedule: Row | None) -> bool:
+    # A one-shot also clears its cursor on successful enqueue. A pause retains it.
+    return (schedule is not None and schedule["kind"] != "once"
+            and not schedule["enabled"] and schedule["next_due_utc"] is None)
+
+
 def _input_digest(flow: Row, ref: str | None, policy: Policy) -> str:
     """Pin the reviewed contract at enqueue, including across approval-free retry gaps."""
     return _digest(flow["id"], flow["handler_key"], flow["revision"], ref,
@@ -122,18 +128,21 @@ class Automation:
     def schedule(self, workflow: str, kind: str, zone: str, due: int, *,
                  local_time: str | None = None, interval_s: int | None = None,
                  grace_s: int = 300) -> str:
-        """Store an already resolved UTC cursor. Never calculate recurrence here."""
+        with write(self.path) as db:
+            return self._schedule(db, workflow, kind, zone, due, local_time, interval_s, grace_s)
+
+    def _schedule(self, db: Repository, workflow: str, kind: str, zone: str, due: int,
+                  local_time: str | None, interval_s: int | None, grace_s: int) -> str:
         _require(0 < len(zone) <= 128 and type(due) is int and type(grace_s) is int)
         ZoneInfo(zone)
         _require(interval_s is None or type(interval_s) is int)
         if local_time is not None:
             _require(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", local_time))
         key = str(uuid4())
-        with write(self.path) as db:
-            _require(db.get("workflows", _uuid(workflow))["enabled"])
-            db.insert("schedules", id=key, workflow_id=workflow, enabled=1, kind=kind,
-                      zone=zone, next_due_utc=due, anchor_utc=None if kind == "daily" else due,
-                      interval_s=interval_s, local_time=local_time, grace_s=grace_s)
+        _require(db.get("workflows", _uuid(workflow))["enabled"])
+        db.insert("schedules", id=key, workflow_id=workflow, enabled=1, kind=kind,
+                  zone=zone, next_due_utc=due, anchor_utc=None if kind == "daily" else due,
+                  interval_s=interval_s, local_time=local_time, grace_s=grace_s)
         return key
 
     def _binding(self, workflow: Row, run: Row) -> tuple[Policy, str]:
@@ -145,7 +154,9 @@ class Automation:
             _uuid(ref)
         _require(run["input_digest"] == _input_digest(workflow, ref, policy))
         return policy, _digest(run["id"], workflow["id"], key, workflow["revision"],
-                               "{}", run["input_digest"], "local", 0, policy.version)
+                               "{}", run["input_digest"], "local", 0, policy.version,
+                               run["request_key"], run["schedule_id"], run["occurrence_utc"],
+                               run["deadline_utc"])
 
     def enqueue(self, workflow: str, request: str, *, input_ref: str | None = None,
                 lifetime: int = 900) -> str:
@@ -158,26 +169,31 @@ class Automation:
         with write(self.path) as db:
             row = db.get("schedules", _uuid(schedule))
             now = self._now()
-            _require(row["enabled"] and row["next_due_utc"] == expected_due)
-            _require(expected_due <= occurrence <= now and skipped >= 0)
-            _require((row["kind"] == "once") == (next_due is None))
-            _require(next_due is None or next_due > now)
-            _require(row["kind"] != "once" or occurrence == expected_due)
-            flow = db.get("workflows", row["workflow_id"])
-            _require(flow["enabled"])
-            result = None
-            if now - occurrence > row["grace_s"]:
-                disposition = "missed"
-            elif db.outstanding(flow["handler_key"]):
-                disposition = "suppressed"
-            else:
-                result = self._enqueue(db, flow["id"], f"{schedule}:{occurrence}", None,
-                                       900, now, schedule, occurrence)
-                disposition = "enqueued"
-            db.update("schedules", row, enabled=next_due is not None, next_due_utc=next_due,
-                      missed_count=row["missed_count"] + skipped + int(result is None),
-                      last_disposition=disposition)
-            return result
+            return self._record_slot(db, row, expected_due, occurrence, next_due, skipped, now)
+
+    def _record_slot(self, db: Repository, row: Row, expected_due: int, occurrence: int,
+                     next_due: int | None, skipped: int, now: int) -> str | None:
+        schedule = row["id"]
+        _require(row["enabled"] and row["next_due_utc"] == expected_due)
+        _require(expected_due <= occurrence <= now and skipped >= 0)
+        _require((row["kind"] == "once") == (next_due is None))
+        _require(next_due is None or next_due > now)
+        _require(row["kind"] != "once" or occurrence == expected_due)
+        flow = db.get("workflows", row["workflow_id"])
+        _require(flow["enabled"])
+        result = None
+        if now - occurrence > row["grace_s"]:
+            disposition = "missed"
+        elif db.outstanding(flow["handler_key"]):
+            disposition = "suppressed"
+        else:
+            result = self._enqueue(db, flow["id"], f"{schedule}:{occurrence}", None,
+                                   900, now, schedule, occurrence)
+            disposition = "enqueued"
+        db.update("schedules", row, enabled=next_due is not None, next_due_utc=next_due,
+                  missed_count=row["missed_count"] + skipped + int(result is None),
+                  last_disposition=disposition)
+        return result
 
     def _enqueue(self, db: Repository, workflow: str, request: str, ref: str | None,
                  lifetime: int, now: int, schedule: str | None = None,
@@ -253,6 +269,19 @@ class Automation:
                 return False
             return self._expire(db, run, db.approval(execution), self._now())
 
+    def revoke(self, approval: str) -> bool:
+        """Withdraw exactly one live request or grant before it is consumed."""
+        with write(self.path) as db:
+            row = db.get("approvals", _uuid(approval))
+            _require(row["state"] in ("pending", "granted"))
+            run = db.get("executions", row["execution_id"])
+            _require(run["state"] in ("awaiting_approval", "queued"))
+            now = self._now()
+            if self._expire(db, run, row, now):
+                return False
+            _move(db, run, "cancelled", now, cancel_requested_utc=now)
+            return True
+
     def decide(self, approval: str, digest: str, *, grant: bool) -> bool:
         with write(self.path) as db:
             row = db.get("approvals", _uuid(approval))
@@ -316,12 +345,12 @@ class Automation:
                 return None
             ready_at = self._now()
             if ready_at < worker["heartbeat_utc"]:
-                if manual:
+                if manual or stopping is not None:
                     raise ClockFault
                 self._invalidate_grants(db, ready_at)
                 return None
-            if manual:
-                for waiting in db.expired_manual_waits(ready_at):
+            if stopping is not None:
+                for waiting in db.expired_waits(ready_at):
                     self._expire(db, waiting, db.approval(waiting["id"]), ready_at)
             run = db.ready(ready_at, manual=manual)
             if run is None:
@@ -335,12 +364,15 @@ class Automation:
                 _move(db, run, "failed", self._now(), result_code="INVALID_INPUT")
                 return None
             schedule = db.get("schedules", run["schedule_id"]) if run["schedule_id"] else None
+            if stopping and stopping():
+                return None
             now = self._now()
-            if manual and now < ready_at:
+            if (manual or stopping is not None) and now < ready_at:
                 raise ClockFault
             if self._expire(db, run, grant, now):
                 return None
-            if not flow["enabled"] or run["cancel_requested_utc"] is not None:
+            if (not flow["enabled"] or run["cancel_requested_utc"] is not None
+                    or _disabled_recurring(schedule)):
                 _move(db, run, "cancelled", now)
                 return None
             if schedule and not count and now > run["occurrence_utc"] + schedule["grace_s"]:
@@ -348,8 +380,6 @@ class Automation:
                 return None
             if count >= flow["max_attempts"] or now < run["available_utc"]:
                 _move(db, run, "failed", now)
-                return None
-            if stopping and stopping():
                 return None
             if grant:
                 if not (policy.consent and grant["state"] == "granted"
@@ -405,6 +435,9 @@ class Automation:
                 state = closed = "timed_out"
             elif run["cancel_requested_utc"] is not None or outcome == "cancelled":
                 state = closed = "cancelled"
+            elif (outcome == "transient" and run["schedule_id"] is not None
+                  and _disabled_recurring(db.get("schedules", run["schedule_id"]))):
+                state, closed, code = "cancelled", "failed", "TRANSIENT"
             elif outcome == "transient":
                 due = now + 5 * 2 ** (row["ordinal"] - 1)
                 state = closed = "failed"

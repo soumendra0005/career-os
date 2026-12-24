@@ -15,12 +15,12 @@ Career OS is a lightweight, local-first career management system designed to run
 | Persistence | SQLite (built-in `sqlite3`, WAL mode, FK enforced) | Phase 3.2 (`src/career_os/db/`) |
 | Calendar dates | Native `st.date_input` calendars display DD/MM/YYYY. Editors load saved dates and allow clearing. The planner converts Python dates to ISO strings before validation. | Phase 3.4 complete. SQLite retains YYYY-MM-DD text or NULL. |
 | Testing | `pytest` `9.2.0` | [Phase 3.5 complete](STABILIZATION.md). 36 core tests, bounded AppTest and live lifecycle checks passed. |
-| Workflow Automation | [Foreground worker and SQLite queue](AUTOMATION.md#phase-43-manual-worker) | Phase 4.3 manual execution accepted. Scheduling deferred to Phase 4.4. [n8n integration superseded](N8N.md). |
+| Workflow Automation | [Foreground worker and SQLite queue](AUTOMATION.md#phase-43-manual-worker) | Phase 4.3 manual execution and [Phase 4.4 bounded scheduling and approval commands](AUTOMATION.md#phase-44-bounded-scheduling) accepted. [n8n integration superseded](N8N.md). |
 | Version Control | Git + private GitHub repo | Ready |
 
 ## Automation boundaries
 
-The Windows foreground CLI in `worker.py` holds the workspace byte lock through recovery, dispatch and shutdown. `worker_service.py` validates manual revision-1 contracts and owns recovery transactions. `handlers.py` contains only fixed local demonstrations. They use the existing v2 ledger. Streamlit reruns never launch a worker. Automation and System Health UI integration remains deferred.
+The Windows foreground CLI in `worker.py` holds the workspace byte lock through recovery, dispatch and shutdown. `worker_service.py` validates manual and scheduled revision-1 contracts and owns recovery transactions. `scheduling.py` resolves IANA wall times and computes cursor advances. SQLite persists occurrences, grants and attempts in the same v2 ledger. `handlers.py` contains only fixed local demonstrations. They use the existing v2 ledger. Streamlit reruns never launch a worker. Automation and System Health UI integration remains deferred.
 
 [Phase 4.1 design](AUTOMATION.md) defines the six-table v2 migration, scheduling limits, approval policy, failure recovery and measurable gates for 4.2–4.5. Phase 4.2 implements the service in `automation.py`, SQL repository in `db/automation.py` and schema in `db/automation_schema.py`. Existing v1 workspaces require [offline migration](DATABASE.md). The provisional combined idle target is below 300 MiB and remains unmeasured.
 
