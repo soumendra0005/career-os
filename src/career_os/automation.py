@@ -17,6 +17,14 @@ from career_os.db.connection import open_connection, transaction
 from career_os.db.migrations import require_current_schema
 
 
+class ClockFault(ValueError):
+    """The wall clock moved behind the owner's durable heartbeat."""
+
+
+class ClaimStopped(Exception):
+    """Roll back the entire in-flight claim, including any consumed grant."""
+
+
 @dataclass(frozen=True)
 class Policy:
     """Trusted, code-defined metadata for empty-config local read-only actions."""
@@ -263,21 +271,24 @@ class Automation:
             return True
 
     def register(self, pid: int) -> str:
-        """Persist identity only. The caller must hold the future process lock."""
+        """Persist identity only. The caller must hold the process lock."""
         _require(type(pid) is int and pid > 0)
         with write(self.path) as db:
-            row = db.worker()
-            now = self._now()
-            owner = str(uuid4())
-            if row:
-                _require(row["state"] in ("stopped", "faulted") and not db.running())
-                db.update("worker_status", row, owner=owner, pid=pid, state="idle",
-                          started_utc=now, heartbeat_utc=now, working_set_bytes=None,
-                          cpu_ms=None, sample_utc=None, error_code=None)
-            else:
-                db.insert("worker_status", id=1, owner=owner, pid=pid, state="idle",
-                          started_utc=now, heartbeat_utc=now)
-            return owner
+            return self._register(db, pid)
+
+    def _register(self, db: Repository, pid: int) -> str:
+        row = db.worker()
+        now = self._now()
+        owner = str(uuid4())
+        if row:
+            _require(row["state"] in ("stopped", "faulted") and not db.running())
+            db.update("worker_status", row, owner=owner, pid=pid, state="idle",
+                      started_utc=now, heartbeat_utc=now, working_set_bytes=None,
+                      cpu_ms=None, sample_utc=None, error_code=None)
+        else:
+            db.insert("worker_status", id=1, owner=owner, pid=pid, state="idle",
+                      started_utc=now, heartbeat_utc=now)
+        return owner
 
     def heartbeat(self, owner: str, *, memory: int | None = None,
                   cpu_ms: int | None = None, stop: bool = False) -> None:
@@ -288,24 +299,31 @@ class Automation:
             _require(worker["owner"] == _uuid(owner) and worker["state"] in ("idle", "busy"))
             _require(not stop or not db.running())
             now = self._now()
-            _require(now >= worker["heartbeat_utc"])
+            if now < worker["heartbeat_utc"]:
+                raise ClockFault
             _require((memory is None) == (cpu_ms is None))
             db.update("worker_status", worker, heartbeat_utc=now, working_set_bytes=memory,
                       cpu_ms=cpu_ms, sample_utc=now if memory is not None else None,
                       state="stopped" if stop else worker["state"])
 
-    def claim(self, owner: str) -> str | None:
+    def claim(self, owner: str, *, manual: bool = False,
+              stopping: Callable[[], bool] | None = None) -> str | None:
         """Return an attempt ID only after consuming consent and committing ownership."""
         with write(self.path) as db:
             worker = db.get("worker_status", 1)
             _require(worker["owner"] == _uuid(owner))
-            if worker["state"] != "idle" or db.running():
+            if worker["state"] != "idle" or db.running() or (stopping and stopping()):
                 return None
             ready_at = self._now()
             if ready_at < worker["heartbeat_utc"]:
+                if manual:
+                    raise ClockFault
                 self._invalidate_grants(db, ready_at)
                 return None
-            run = db.ready(ready_at)
+            if manual:
+                for waiting in db.expired_manual_waits(ready_at):
+                    self._expire(db, waiting, db.approval(waiting["id"]), ready_at)
+            run = db.ready(ready_at, manual=manual)
             if run is None:
                 return None
             flow = db.get("workflows", run["workflow_id"])
@@ -318,6 +336,8 @@ class Automation:
                 return None
             schedule = db.get("schedules", run["schedule_id"]) if run["schedule_id"] else None
             now = self._now()
+            if manual and now < ready_at:
+                raise ClockFault
             if self._expire(db, run, grant, now):
                 return None
             if not flow["enabled"] or run["cancel_requested_utc"] is not None:
@@ -328,6 +348,8 @@ class Automation:
                 return None
             if count >= flow["max_attempts"] or now < run["available_utc"]:
                 _move(db, run, "failed", now)
+                return None
+            if stopping and stopping():
                 return None
             if grant:
                 if not (policy.consent and grant["state"] == "granted"
@@ -346,6 +368,8 @@ class Automation:
             db.insert("attempts", id=key, execution_id=run["id"], ordinal=count + 1,
                       owner=owner, state="running", started_utc=now)
             db.update("worker_status", worker, state="busy", heartbeat_utc=now)
+            if stopping and stopping():
+                raise ClaimStopped
             return key
 
     def cancel(self, execution: str) -> None:
@@ -370,14 +394,16 @@ class Automation:
             run = db.get("executions", row["execution_id"])
             flow = db.get("workflows", run["workflow_id"])
             now = self._now()
+            if now < worker["heartbeat_utc"]:
+                raise ClockFault
             limit = min(run["deadline_utc"], row["started_utc"] + flow["timeout_s"])
             changes = {}
             code = None
             if outcome == "uncertain":
                 state, closed, code = "needs_review", "interrupted", "OUTCOME_UNKNOWN"
-            elif now >= limit:
+            elif now >= limit or outcome == "timed_out":
                 state = closed = "timed_out"
-            elif run["cancel_requested_utc"] is not None:
+            elif run["cancel_requested_utc"] is not None or outcome == "cancelled":
                 state = closed = "cancelled"
             elif outcome == "transient":
                 due = now + 5 * 2 ** (row["ordinal"] - 1)

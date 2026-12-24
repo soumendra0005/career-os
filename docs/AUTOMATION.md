@@ -21,7 +21,7 @@ Local probes with .venv/Scripts/python.exe verified Python 3.13.9, SQLite 3.50.4
 
 ## Process and ownership
 
-Streamlit calls services to create requests, decide approvals, cancel and read status. Reruns never start threads or execute handlers. A future user-launched foreground module (.venv/Scripts/python.exe -m career_os.worker) imports services and repositories without Streamlit. No listening port, service, startup task or automatic wake. Work stays queued while offline.
+Streamlit integration is deferred. Reruns never start threads or execute handlers. The user-launched foreground module (.venv/Scripts/python.exe -m career_os.worker run) imports services and repositories without Streamlit. No listening port, service, startup task or automatic wake. Work stays queued while offline.
 
 1. Resolve one configured local database and a permanent sibling lock file. Reject alternate paths, network shares and missing databases. Acquire byte zero with msvcrt.locking and LK_NBLCK on a private, non-inherited handle. Exit on contention or lock error. Never unlink or steal the lock based on age.
 2. Open the existing DB in read-write mode without creation, verify schema and integrity prerequisites, then record a fresh owner UUID. Recover abandoned attempts under the lock. Hold it through all handler work and connection closure. A stale heartbeat only warns the operator.
@@ -136,4 +136,112 @@ All phases require implementation approval. Use isolated synthetic data and the 
 | 4.4 | Recurrence, approval service and policy enforcement | Fake-clock tests cover all three rules, DST, long sleep, clock reversal, grace and batch caps. Exercise cancellation, deadline overrun, stale ownership, denial, tampering, expiration and concurrent grant consumption. Simulate uncertain delivery locally and verify zero automatic retries. Reject unregistered handlers and detect outbound calls. |
 | 4.5 | Automation and System Health pages, monitoring and release review | AppTest verifies reruns never spawn or duplicate work, offline and stale indicators, failure redaction and missing DB behavior. Verify history after restart, no sentinel leakage, clean shutdown and all resource and latency gates above. Record results and unresolved risks before activation. |
 
-Phase 4.2 verification covers only isolated persistence, lock and transition tests and existing regressions. See [progress](PROGRESS.md). Process lifecycle, runtime resource measurements and release gates remain deferred.
+Phase 4.3 adds isolated process verification to Phase 4.2 persistence coverage. See [progress](PROGRESS.md). Runtime resource measurements and release gates remain deferred.
+
+## Phase 4.3 manual worker
+
+Windows only. The worker requires an existing, compatible local schema v2 database at the application-configured path. No database initialization, migration, task scheduler, startup hook, listener or Streamlit import occurs. A new worker must never be launched on an unreconciled restored snapshot. Keep all clients stopped during offline maintenance.
+
+### Isolated local acceptance
+
+**Accepted 25/12/2026.** The user confirmed 12/12 interactive checks passed in a disposable workspace. Physical Ctrl+C stopped the worker and persisted cancellation. Exclusive locking, heartbeat progression, duplicate prevention and preservation of the first successful execution were verified. The user confirmed cleanup. These checks covered local manual execution only.
+
+Use two fresh PowerShell terminals on the same Windows account. Run each block in full. The commands use a new GUID-named temporary folder and restore the prior CAREER_OS_ROOT. Never substitute the project directory or an older fixture.
+
+**Terminal A** creates v2, submits the same request twice and starts the foreground worker. Copy the Test ID, not the execution ID. Wait for WORKER_READY.
+
+```powershell
+Set-Location -LiteralPath (Join-Path $HOME 'Documents\Career OS')
+$py = (Resolve-Path '.venv/Scripts/python.exe').Path
+$id = [guid]::NewGuid().ToString()
+$root = Join-Path ([IO.Path]::GetTempPath()) "career-os-43-$id"
+New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+$prior = $env:CAREER_OS_ROOT
+try {
+    $env:CAREER_OS_ROOT = $root
+    & $py -c "import sys; from pathlib import Path; from career_os.config import load_config; from career_os.db import initialize_database; p=load_config().db_path; target=Path(sys.argv[1]).resolve()/'local/data/career_os.db'; sys.exit(0 if p.resolve()==target and not p.exists() and initialize_database(p)==2 else 1)" $root
+    if ($LASTEXITCODE) { throw 'Isolation failed' }
+    $run = & $py -m career_os.worker enqueue health_check $id
+    if ($LASTEXITCODE -or !$run) { throw 'Submission failed' }
+    $same = & $py -m career_os.worker enqueue health_check $id
+    if ($LASTEXITCODE -or $same -ne $run) { throw 'Duplicate check failed' }
+    "Test ID $id"
+    "Workspace $root"
+    "Execution $run"
+    & $py -m career_os.worker run
+} finally {
+    $env:CAREER_OS_ROOT = $prior
+}
+```
+
+**Terminal B** prompts for the Test ID. Expect health healthy state idle, a succeeded execution, WORKER_LOCK_BUSY (expected exit 2) and a higher heartbeat_utc after 17 seconds. The final submission should show health healthy state busy and running. Press Ctrl+C once in A immediately when prompted, before the 18-second wait completes.
+
+```powershell
+Set-Location -LiteralPath (Join-Path $HOME 'Documents\Career OS')
+$py = (Resolve-Path '.venv/Scripts/python.exe').Path
+$id = ([guid](Read-Host 'Test ID from A')).ToString()
+$root = Join-Path ([IO.Path]::GetTempPath()) "career-os-43-$id"
+$prior = $env:CAREER_OS_ROOT
+try {
+    $env:CAREER_OS_ROOT = $root
+    & $py -c "import sys; from pathlib import Path; from career_os.config import load_config; p=load_config().db_path; sys.exit(0 if p.is_file() and p.resolve()==Path(sys.argv[1])/'local/data/career_os.db' else 1)" $root
+    if ($LASTEXITCODE) { throw 'Wrong workspace' }
+    $before = & $py -m career_os.worker status
+    $before
+    if ($LASTEXITCODE -or $before[0] -ne 'health healthy state idle' -or $before[2] -notmatch ' succeeded$') { throw 'Check A' }
+    & $py -m career_os.worker run --once
+    if ($LASTEXITCODE -ne 2) { throw 'Expected lock rejection' }
+    Start-Sleep -Seconds 17
+    $after = & $py -m career_os.worker status
+    $after
+    if ($LASTEXITCODE -or $after[0] -ne $before[0] -or [long]($after[1].Split(' ')[1]) -le [long]($before[1].Split(' ')[1])) { throw 'Heartbeat failed' }
+    $wait = & $py -m career_os.worker enqueue demo_wait ([guid]::NewGuid().ToString())
+    if ($LASTEXITCODE) { throw 'Wait submission failed' }
+    Start-Sleep -Seconds 6
+    $busy = & $py -m career_os.worker status
+    $busy
+    if ($busy -notcontains "$wait running") { throw 'Wait not running' }
+    'Press Ctrl+C in A now'
+} finally {
+    $env:CAREER_OS_ROOT = $prior
+}
+```
+
+**Terminal B, same session** after A returns to its prompt. Expect health stopped state stopped, one cancelled wait, the original succeeded execution and PASS.
+
+```powershell
+try {
+    if (!$id -or !$wait -or $root -ne (Join-Path ([IO.Path]::GetTempPath()) "career-os-43-$id")) { throw 'Repeat step B setup' }
+    $env:CAREER_OS_ROOT = $root
+    $history = & $py -m career_os.worker status
+    $history
+    if ($LASTEXITCODE -or $history[0] -ne 'health stopped state stopped' -or $history -notcontains "$wait cancelled" -or $history -notcontains $before[2]) { throw 'Check history' }
+    "PASS. Disposable folder: $root"
+} finally {
+    $env:CAREER_OS_ROOT = $prior
+}
+```
+
+**Cleanup** after PASS and worker exit, verify that the printed disposable folder matches A's workspace and contains only this test. Move only that entire temporary folder to the Recycle Bin in Explorer. Never remove a live lock file or delete the repository's local directory. On failure keep the workspace for inspection. Stop any remaining foreground worker with Ctrl+C.
+
+The CLI uses `.venv/Scripts/python.exe -m career_os.worker` with one of the following commands in the chosen workspace.
+
+| Command | Effect |
+|---|---|
+| `enqueue health_check <request-uuid>` | Creates the reviewed revision on first use and returns the execution UUID. Reuse the submission UUID on retries. A second distinct request while active is refused. |
+| `run` | Foreground owner. Press Ctrl+C or Ctrl+Break to request cooperative shutdown. SIGTERM is handled when delivered by Python. Windows forced termination may skip cleanup. |
+| `run --once` | Recover under lock and make at most one claim. Exit success indicates a completed worker cycle. Check the ledger for the execution outcome. |
+| `status` | Read worker health and state separately from the last 50 execution IDs and states. |
+| `cancel <execution-uuid>` | Cancel queued work or timestamp a running cancellation. Use a second terminal with the same explicit workspace while the foreground worker runs. |
+
+### Contract and recovery
+
+Only fixed entries in `handlers.HANDLERS` can execute. Revision 1 requires empty configuration, no input reference and no schedule. A registry entry pairs a reviewed local callable with its consent and replay policy. No module paths, shell commands or evaluated expressions are accepted. The callable receives only a checkpoint function. Checkpoints revalidate ownership, active state, policy binding, consumed grant when required, deadlines and cancellation. The health check verifies these local database reads. The 18-second demo_wait checks at most one second apart. demo_failure records INTERNAL_ERROR without exception details. demo_consent waits for a human decision through the existing approval service. There is no automatic approval or CLI grant command.
+
+The worker locks byte zero of the permanent sibling career_os.db.worker.lock before checking integrity and reconciling prior ownership. Never remove that file. A competing process exits on lock contention. Only the lock holder can recover prior attempts. Successful commits are retained. Abandoned attempts close as interrupted and count toward the retry budget. Known replay-safe demonstrations retry after 5 or 10 seconds within budget and deadline. Cancellation, deadline and exhausted attempts close safely. Unknown or changed contracts enter needs_review. A protected retry needs new consent. Inconsistent ownership aborts recovery atomically. No external side effects are supported.
+
+Heartbeat writes occur every 15 seconds while idle or within supported work. A claim or completion also updates the heartbeat. Age greater than 45 seconds warns of staleness without granting ownership. Backward clock observations invalidate live approvals and suspend dispatch. Correct the clock before restarting. An interrupted attempt is reconciled under the next lock. Idle waits are interruptible and capped at five seconds. SQLite waits can extend response time. Forced termination releases the OS lock. No hard interruption guarantee is made for a blocking in-process handler. No recurring schedules or scheduled executions are processed.
+
+If shutdown is observed before the final claim check, the transaction rolls back including consent consumption. After commit, cancellation is cooperative. Handler exceptions close the attempt as a sanitized failure. Checkpoint storage failures stop dispatch and mark the owner faulted when SQLite is writable. When the database is unavailable, the heartbeat may remain stale until the next locked recovery. Clock reversal at completion prevents a false success and invalidates outstanding authorization. An interrupted attempt remains available for reconciliation by the next exclusive owner.
+
+Run the focused process tests from the repository root with `.venv/Scripts/python.exe -m pytest -q tests/test_worker.py`. Each test uses a pytest temporary root, child deadlines and process cleanup. The forced-exit harness bypasses Python cleanup and targets only its own child. The signal test raises SIGINT inside the child. Interactive console delivery is a manual acceptance step.

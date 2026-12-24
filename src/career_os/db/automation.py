@@ -92,10 +92,45 @@ class Repository:
             (handler,),
         ).fetchone() is not None
 
-    def ready(self, now: int) -> sqlite3.Row | None:
+    def ready(self, now: int, *, manual: bool = False) -> sqlite3.Row | None:
         return self.conn.execute(
             """SELECT * FROM automation_executions WHERE state IN ('queued','retry_wait')
-               AND available_utc<=? ORDER BY available_utc,id LIMIT 1""", (now,)
+               AND available_utc<=? AND (?=0 OR schedule_id IS NULL)
+               ORDER BY available_utc,id LIMIT 1""", (now, manual)
+        ).fetchone()
+
+    def revision(self, handler: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM automation_workflows WHERE handler_key=? AND revision=1", (handler,)
+        ).fetchone()
+
+    def expired_manual_waits(self, now: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """SELECT e.* FROM automation_executions e
+               LEFT JOIN automation_approvals a ON a.execution_id=e.id AND a.state='pending'
+               WHERE e.state='awaiting_approval' AND e.schedule_id IS NULL
+               AND (e.deadline_utc<=? OR a.expires_utc<=?) LIMIT 20""", (now, now)
+        ).fetchall()
+
+    def active_attempt(self) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM automation_attempts WHERE state='running'"
+        ).fetchone()
+
+    def running_ids(self) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT id FROM automation_executions WHERE state='running'"
+        )]
+
+    def check_integrity(self) -> None:
+        if (self.conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+                or self.conn.execute("PRAGMA foreign_key_check").fetchone()):
+            raise sqlite3.DatabaseError("Database integrity failure.")
+
+    def consumed(self, execution: str, ordinal: int) -> sqlite3.Row | None:
+        return self.conn.execute(
+            """SELECT * FROM automation_approvals WHERE execution_id=? AND state='consumed'
+               ORDER BY consumed_utc, rowid LIMIT 1 OFFSET ?""", (execution, ordinal - 1)
         ).fetchone()
 
     def approval(self, execution: str) -> sqlite3.Row | None:
