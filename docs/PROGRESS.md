@@ -24,9 +24,18 @@
 
 ## Current Phase
 
-- **Phase 3.5 and foundation readiness complete.** Phase 4 has not started.
+- **Phase 4.1 — [Python-native design and feasibility](AUTOMATION.md) complete.** ADR-011 accepted. Python standard-library scheduling with SQLite approved. Local primitives checked. Combined idle memory and multi-process behavior remain unverified. Awaiting implementation approval.
+
+- **[n8n plan superseded](N8N.md).** Unresolved dependency risks ruled out integration. The local installation remains inactive.
 
 ## Upcoming / Planned
+
+Follow the [phase acceptance gates](AUTOMATION.md#implementation-milestones-and-acceptance-gates) in order.
+
+- **4.2** — Additive schema v2, repositories, transition and migration tests.
+- **4.3** — Manual worker, exclusive ownership, shutdown and recovery.
+- **4.4** — Bounded schedules, policy enforcement and single-use approvals.
+- **4.5** — Automation and System Health integration, monitoring and resource validation.
 
 - Implement future specialized skills alongside their functional modules:
   1. Learning & Skill Assessment
@@ -36,4 +45,4 @@
   5. Application Tracking
   6. Interview Preparation
   7. System Maintenance
-- Deferred: `n8n` installation via `npm`.
+- Keep n8n inactive. Phase 4.2 requires separate implementation approval.

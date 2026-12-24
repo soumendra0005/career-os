@@ -15,8 +15,14 @@ Career OS is a lightweight, local-first career management system designed to run
 | Persistence | SQLite (built-in `sqlite3`, WAL mode, FK enforced) | Phase 3.2 (`src/career_os/db/`) |
 | Calendar dates | Native `st.date_input` calendars display DD/MM/YYYY. Editors load saved dates and allow clearing. The planner converts Python dates to ISO strings before validation. | Phase 3.4 complete. SQLite retains YYYY-MM-DD text or NULL. |
 | Testing | `pytest` `9.2.0` | [Phase 3.5 complete](STABILIZATION.md). 36 core tests, bounded AppTest and live lifecycle checks passed. |
-| Workflow Automation | `n8n` (via `npm`) | Deferred to later phase |
+| Workflow Automation | [Approved Python worker and SQLite queue](AUTOMATION.md) | Implementation pending. [n8n integration superseded](N8N.md). |
 | Version Control | Git + private GitHub repo | Ready |
+
+## Automation boundaries (planned)
+
+The existing Automation placeholder will submit explicit requests through services. System Health will read durable status and resource samples. An independently launched Python worker will claim SQLite work under exclusive ownership and run one registered local handler at a time. Streamlit reruns have no process lifecycle responsibilities.
+
+[Phase 4.1 design](AUTOMATION.md) defines the six-table v2 migration, scheduling limits, approval policy, failure recovery and measurable gates for 4.2–4.5. The current runtime remains on v1. The provisional combined idle target is below 300 MiB. Implementation awaits approval.
 
 ## Database reliability
 

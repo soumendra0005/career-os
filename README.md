@@ -8,7 +8,7 @@ A lightweight, local-first personal career management and automation workspace b
 - **UI:** Streamlit (`1.68.0`, bound to `127.0.0.1`, telemetry disabled)
 - **Persistence:** SQLite (Python built-in `sqlite3`; schema deferred to Phase 3.2)
 - **Testing:** `pytest` (`9.2.0`)
-- **Automation Tooling:** Node.js 24 LTS / npm (`n8n` deferred)
+- **Automation Tooling:** [Python standard library and SQLite](docs/AUTOMATION.md) selected for future implementation. [n8n integration superseded](docs/N8N.md).
 - **Version Control:** Git (private repository)
 
 ## Setup & Dependency Installation

@@ -1,0 +1,133 @@
+# Phase 4.1 · Python automation feasibility
+
+24/12/2026 · Architecture accepted under ADR-011 against baseline 6d69747. Python-native automation replaces the planned n8n integration. The [superseded n8n plan](N8N.md) is retained for context. Keep the installation inactive. No runtime, automatic startup or migration is authorized by this design.
+
+## Scheduler choice
+
+Use a synchronous loop with sqlite3, datetime, zoneinfo, time.monotonic and threading.Event.wait. SQLite already needs to own approvals, retries and execution history. Computing the next occurrence there lets one commit both advance a schedule and enqueue its run. Limit the first release to one-time, fixed interval and daily local schedules.
+
+| Candidate | Fit and cost |
+|---|---|
+| SQLite due query and interruptible wait | Indexed lookups per wake, no scheduler dependency. We own calendar tests, wake latency and missed-run policy. |
+| [sched.scheduler](https://docs.python.org/3.13/library/sched.html) | In-memory events fall behind when busy. Rebuilding the queue and dropping stale events duplicates the database logic. |
+| threading.Timer or asyncio.call_at | Timers add per-event threads or an event loop. Both need reconstruction and wall-clock checks after restart. |
+| [APScheduler 3.x](https://apscheduler.readthedocs.io/en/3.x/userguide.html) | Useful cron, misfire, coalescing and instance controls. An in-memory scheduler still needs durable reconciliation. Its persistent SQLAlchemy store adds dependencies and serialized jobs. Reconsider trigger calculations alone if complex calendars become essential. |
+
+[Upstream metadata](https://github.com/agronholm/apscheduler/blob/3.x/pyproject.toml) declares Python >=3.8, lists 3.13 and includes py313 in tox. This covers 3.13.9 by declaration. [Release history](https://apscheduler.readthedocs.io/en/3.x/versionhistory.html) shows ongoing 3.x fixes through 3.11.4. Runtime requires tzlocal >=3, with backports.zoneinfo only below 3.9. [tzlocal](https://github.com/regebro/tzlocal/blob/master/pyproject.toml) can bring tzdata on Windows. No extras needed for memory-only operation.
+
+Snyk reported no known direct issues for [APScheduler](https://security.snyk.io/package/pip/APScheduler) and [tzlocal](https://security.snyk.io/package/pip/tzlocal). The [tzdata](https://security.snyk.io/package/pip/tzdata) snapshot was older and cannot clear the local build. These are package checks only. Recheck exact resolved artifacts and transitive advisories before any adoption. No scheduler install or pin recommended.
+
+Local probes with .venv/Scripts/python.exe verified Python 3.13.9, SQLite 3.50.4 and Asia/Kolkata resolution with tzdata 2026.6 installed. [ZoneInfo](https://docs.python.org/3.13/library/zoneinfo.html) needs IANA data, which Windows may lack. Check each configured zone on startup and pause affected schedules on lookup failure. The manifest does not directly guarantee tzdata. Repeat on a clean environment before release. Never silently substitute host time.
+
+## Process and ownership
+
+Streamlit calls services to create requests, decide approvals, cancel and read status. Reruns never start threads or execute handlers. A future user-launched foreground module (.venv/Scripts/python.exe -m career_os.worker) imports services and repositories without Streamlit. No listening port, service, startup task or automatic wake. Work stays queued while offline.
+
+1. Resolve one configured local database and a permanent sibling lock file. Reject alternate paths, network shares and missing databases. Acquire byte zero with msvcrt.locking and LK_NBLCK on a private, non-inherited handle. Exit on contention or lock error. Never unlink or steal the lock based on age.
+2. Open the existing DB in read-write mode without creation, verify schema and integrity prerequisites, then record a fresh owner UUID. Recover abandoned attempts under the lock. Hold it through all handler work and connection closure. A stale heartbeat only warns the operator.
+3. At each wake, process up to 20 schedules and one eligible execution inline. No parallel dispatch, detached tasks or handler subprocesses. Wait on the stop event until the earliest actionable due time, retry, expiration or heartbeat, capped at five seconds for UI changes. Recompute UTC after every wake. Ignore blocked rows when finding the next wake. After a full batch wait at least one second before draining more. On database failure delay 1, 2, 4, then up to 30 seconds. Suspend dispatch on lost ownership or persistent storage failure.
+4. Ctrl+C sets a stop event. Stop claiming, signal the current handler at checkpoints, finish or roll back its unit of work, persist the outcome and close handles in finally. Leave untouched requests queued. A stuck handler retains ownership. Forced termination invokes crash recovery on the next launch.
+
+## Proposed migration 2
+
+Use the existing MIGRATIONS sequence and schema_migrations ledger. Stop both processes, verify a snapshot via the existing backup helper, validate v1 and run additive DDL plus ledger insert in one explicit transaction. Extend required-column checks and validate foreign keys before commit. Roll back any failure. Preserve v1 tables and rows unchanged. Test fresh initialization and upgrades. Older clients reject v2. Verify recovery in a separate directory before considering any approved restore.
+
+The six physical names below are complete. Use TEXT UUID primary keys explicitly NOT NULL except the singleton. Use INTEGER UTC epoch seconds for instants, INTEGER flags restricted to 0 or 1, TEXT enums with CHECK lists, and restrictive foreign keys. Fields marked ? allow NULL. Enforce conditional presence explicitly because SQLite CHECK can accept NULL. Validate lengths, UUIDs, time zones and typed JSON fields in services. All proposed bounds are initial policy defaults.
+
+| Table | Columns | Constraints and indexes |
+|---|---|---|
+| automation_workflows | id, handler_key, revision, enabled, validated_config_json, max_attempts, timeout_s | UNIQUE(handler_key, revision), revision > 0, attempts 1–3, timeout 1–300 seconds. Require a JSON object ≤4 KiB matching a closed schema. Immutable except enabled. |
+| automation_schedules | id, workflow_id FK workflows, enabled, kind, zone, local_time?, anchor_utc?, interval_s?, next_due_utc?, grace_s, last_disposition?, missed_count | UNIQUE(id, workflow_id), index (workflow_id), index (enabled, next_due_utc). Enabled requires due time. Grace 0–300 seconds, count ≥0. Disposition enqueued, missed, suppressed or invalid_zone. Rule checks below. |
+| automation_executions | id, workflow_id FK workflows, schedule_id?, occurrence_utc, created_utc, request_key, input_ref?, input_digest, state, available_utc, deadline_utc, cancel_requested_utc?, finished_utc?, result_code? | Composite FK (schedule_id, workflow_id) to schedules. UNIQUE(request_key), UNIQUE(schedule_id, occurrence_utc). Deadline after creation. Finish time iff terminal. Index (state, available_utc, id), (state, deadline_utc), (workflow_id, created_utc), (created_utc, id). Unique workflow_id while nonterminal. |
+| automation_attempts | id, execution_id FK executions, ordinal, owner, started_utc, finished_utc?, state, error_code? | UNIQUE(execution_id, ordinal), ordinal 1–3. States running, succeeded, failed, cancelled, timed_out, interrupted. Finish time iff closed. Unique index on constant 1 WHERE state = 'running' across all attempts. |
+| automation_approvals | id, execution_id FK executions, action_digest, policy_version, state, requested_utc, expires_utc, decided_utc?, consumed_utc?, decision_actor? | States pending, granted, denied, expired, revoked, consumed. Expiry after request and within 15 minutes. Granted, denied and consumed require actor and decision time. Consumption time iff consumed and before expiry. Index (execution_id, requested_utc), (state, expires_utc). Unique execution_id while pending or granted. |
+| automation_worker_status | id, owner, pid, started_utc, heartbeat_utc, state, working_set_bytes?, cpu_ms?, sample_utc?, error_code? | INTEGER PRIMARY KEY CHECK(id = 1), pid > 0. States idle, busy, stopping, stopped, faulted. Nonnegative samples. Primary key suffices. |
+
+Use [partial unique indexes](https://www.sqlite.org/partialindex.html) with explicit state lists. Keep one nonterminal execution per workflow revision, including review and approval waits. Allow only one enabled revision per handler_key via a partial unique index. Before changing revisions, block new requests and drain or reconcile older executions under the same write transaction that checks eligibility to switch. Enforce attempt budget, parent state, approval validity and transition rules in the service transaction. Never accept arbitrary state updates from UI forms.
+
+Use the existing per-thread connections, WAL, foreign keys and 5000 ms busy timeout. Keep UI reads short. Use BEGIN IMMEDIATE for each transition below, check affected rows and roll back conflicts. Retry SQLITE_BUSY once with jitter outside transactions, then defer. Never hold a transaction across waits, human review or handler computation.
+
+## Dispatch and recovery
+
+* **Enqueue** a manual request with a stable form submission UUID reused on rerun. Scheduled keys combine schedule ID and intended UTC instant. Insert with conflict handling scoped to request_key and advance the cursor atomically. Re-read enabled state and cursor under the write lock. Suppress and count recurring ticks while the workflow already has outstanding work. Reject duplicate manual starts while active.
+* **Validate** against a static registry of reviewed functions, typed inputs, capability allowlists and retry classifications. Unknown keys or changed inputs fail closed. No shell, user code, eval, pickle, import paths from data or arbitrary SQL. Initial handlers are local and read-only. Registry entries are trusted code and require review.
+* **Gate** every protected action through one policy service. Paid calls, sensitive exports, submissions, credential changes, destructive actions and other project approval categories require explicit human consent. Unsupported actions stay disabled even with approval. Show the exact action, recipient, data scope and cost locally. Bind the decision to execution, handler revision, canonical inputs, destination, cost limit and policy version. Waiting releases the worker. Only a pending unexpired request can be decided once. Denial ends the run. Expiry or changed scope requires fresh review.
+* **Claim** queued or retry_wait work ordered by availability and ID. Recheck enablement, cancellation, deadline, attempt budget and approval under lock. Atomically consume any required grant, mark running and insert the attempt. Revalidate scope immediately before effects. Never reuse a grant on retry.
+* **Finish** with an owner and attempt guarded update. Commit local business writes, unique effect receipt keyed by request_key (the execution row for a single atomic effect), attempt outcome and execution success together. Recheck cancellation and deadline before commit. A committed success wins a later cancellation. On uncertain commit, reread before retrying.
+* **Retry** only known transient, replay-safe failures. Proposed default three total attempts, delays of 5 then 10 seconds plus up to one second jitter. Persist available_utc with the failed attempt. Stop if the next start reaches the absolute deadline. Validation errors fail immediately. Cancel queued or waiting runs atomically and invalidate grants. Running handlers poll cancellation and stop signals between bounded steps. Use monotonic elapsed limits plus absolute UTC deadlines after sleep. No hard interruption guarantee for blocking Python code.
+* **Recover** running rows from the previous owner in one transaction. Mark attempts interrupted and count them toward the limit. Requeue only proven replay-safe work within budget after checking receipts, cancellation and deadlines. Unknown effects enter needs_review and block further runs for that workflow until reconciled. External exactly-once delivery cannot be guaranteed. After a backup restore, disable dispatch until prior effects and grants have been reconciled.
+
+## Execution state machine
+
+| From | Allowed next states and guard |
+|---|---|
+| New request | queued after validation, or awaiting_approval when policy requires consent. Duplicate key returns the original execution. |
+| queued, retry_wait | running only by atomic claim when eligible. Move to awaiting_approval if a grant is required, failed for invalid configuration, cancelled on cancellation or disablement, expired on missed first-start grace or deadline. |
+| awaiting_approval | queued on valid grant, denied on rejection, cancelled on withdrawal, expired when consent window or deadline closes. |
+| running | succeeded on durable completion, retry_wait on a safe transient failure, failed on permanent error or exhausted budget, cancelled on confirmed safe stop, timed_out on confirmed deadline stop, needs_review if the effect is uncertain. |
+| needs_review | Remains blocked until human reconciliation records verified success as succeeded, confirmed absence as failed or confirmed abandonment without effect as cancelled. Never transition directly to dispatch. |
+| succeeded, failed, cancelled, timed_out, expired, denied | Terminal. Keep immutable. A fresh request requires a new key and any applicable new approval. |
+
+Cancellation is a timestamped request until acknowledged. Close pending or granted approvals on withdrawal or expiry in the same transaction. Revoke changed inputs and require a new request. Recheck approvals for retries without moving available_utc earlier. On restart, a provably uncommitted local attempt may follow the safe retry path. Mark its attempt interrupted even if the execution expires. Never infer that an external effect failed from a missing receipt.
+
+## Time and missed work
+
+Manual requests have no schedule row and expire at a declared deadline (default 15 minutes). Each scheduled rule requires an explicit IANA zone. Validate combinations with CHECK constraints.
+
+| kind | Required fields and calculation |
+|---|---|
+| once | Only anchor_utc. Reject nonexistent local input and require an explicit offset choice for ambiguous input. Disable on enqueue, suppression or expiry. |
+| interval | anchor_utc and interval_s ≥60, no local_time. Compute the latest whole interval since the UTC anchor, independent of completion time. |
+| daily | Only local_time in validated HH:MM. Use local calendar dates. Round-trip through UTC, skip nonexistent times and use the earlier fall occurrence once. |
+
+No cron expressions, weekday sets, monthly rules, sub-minute recurrence, hard real-time guarantees or wake-from-sleep. Display DD/MM/YYYY with zone and offset. For scheduled work set a finite completion deadline at enqueue (default 15 minutes). Apply the earlier of that deadline and the attempt timeout while running.
+
+On startup, resume or clock change compute the latest eligible slot directly. For daily rules use calendar distance and inspect the current and preceding valid candidate, counting skipped calendar slots in aggregate. Never replay the backlog. Default grace is five minutes. Enqueue at most one occurrence per schedule within grace and advance beyond now atomically, even on suppression. Apply grace again at first claim. Retries use the execution deadline. Backward jumps never rewind cursors. With three missed daily 09:00 slots, waking at 09:03 queues only today's slot. At 09:06 all three expire. Suppressed one-time work is visible for manual resubmission.
+
+## Observability and component boundaries
+
+| Component | Responsibility and limit |
+|---|---|
+| app.py and proposed Automation page | Replace the placeholder within existing navigation. Use explicit form submits for run, schedule edit, cancel and scoped decisions. Retain request ID across reruns until committed. List latest 50 executions with keyset pagination, filters, next due, skipped counts, pending approvals and attempt details. Explain when the worker is offline. No execution on render. |
+| page_system_health and health.get_health_status | Preserve existing runtime, storage and DB checks. Add a read-only automation summary only after schema validation. Show timestamp, heartbeat age, active attempt age, oldest queue age, counts by state, last failure, resource samples and freshness. Missing or incompatible DB means unavailable, never zero counts. Manual refresh avoids continuous reruns. |
+| Automation services and policy | Own validation, request deduplication, schedule math, lifecycle transitions, authorization and sanitized projections. Inject clocks for deterministic tests. UI never writes SQL. |
+| Worker and registry | CLI owns the lock, waits, recovery, dispatch and checkpoints. Reviewed handlers receive bounded inputs and a cancellation context. No import of app.py or Streamlit. Closing the UI does not stop execution. |
+| SQLite repositories | Parameterized statements, indexed reads and conditional writes under service transactions. One consistent read snapshot per page. No handler invocation. |
+
+Executions, attempts and decisions persist across restarts. Preserve terminal rows and immutable closed attempts. No automatic pruning. Report stable allowlisted codes such as DB_BUSY, INVALID_ZONE and OUTCOME_UNKNOWN with local remedial text, UTC time, execution ID and attempt number. Unknown exceptions map to INTERNAL_ERROR. Exclude raw exception strings, traces, paths, SQL, inputs and identifiers of people from logs and UI errors. Optional ignored logs rotate at 1 MiB with two backups. If persistence fails, stop dispatch and report a sanitized console error. Never claim a durable result until verified.
+
+Heartbeat every 15 seconds, including checkpoints at most five seconds apart for supported work. Distinguish never started, stopped, faulted, healthy and stale (age >45 seconds). Treat future timestamps as clock anomalies. Flag running executions with missing or mismatched owners, stale heartbeat or overdue deadline. Show overdue separately even if heartbeat is fresh. A blocked handler can starve the heartbeat. Only a new exclusive lock holder may recover abandoned work. Operator intervention is required if ownership persists.
+
+Use time.process_time for cumulative CPU and a narrow Windows working-set reader via standard-library ctypes with fixed OS calls. Store only the latest worker sample at heartbeat. Sample the UI process on health refresh. Show unavailable on failure and label stale values. Derive CPU from two valid samples with the same owner and positive elapsed time. No extra monitoring service or telemetry.
+
+## Threat assessment and enforcement limits
+
+| Threat | Control and residual risk |
+|---|---|
+| Malicious definitions or input | Local-only through 4.5. Allow only registered read-only handlers, fixed typed fields and opaque local record IDs. Reject unknown properties, inline secrets, arbitrary paths, URLs, commands, dynamic imports and executable serialization. No outbound adapters. Tests must detect unexpected network or process creation. Trusted Python code retains OS permissions. |
+| Leakage via diagnostics or backups | Keep DB, WAL, snapshots and logs in restricted ignored storage. Store no credentials in definitions, approval data, errors, Git or logs. Use synthetic fixtures and sentinel leak tests. Git exclusion supplies no encryption. Local account compromise remains outside this boundary. |
+| Replayed or altered decisions | Require an explicit local user decision after preview. Bind a canonical SHA-256 digest to scope, execution ID and policy version. Check expiry, state and digest at claim and before action. One atomic consumption per grant. Never authorize a schedule wholesale. Clock anomalies invalidate outstanding grants. No automatic approvals. Local actor labels provide attribution only. |
+| Duplicate effects after crash or restore | Reconcile receipts before retry. For future approved external adapters, persist dispatch intent before sending and reuse the request key as provider idempotency key when supported. A timeout or disconnect after possible dispatch requires needs_review. Check provider evidence with separate authorization before further transmission. If unresolved, keep blocked. Restores require an explicit offline reconciliation procedure and invalidation of old grants before launch. |
+| Resource exhaustion or hung work | Bound inputs, batch sizes, retries and history queries. Use interruptible waits and deadlines. A [Python thread](https://docs.python.org/3.13/library/threading.html) cannot safely force-stop arbitrary work. Only cooperative bounded handlers qualify. A future hard timeout requires separately approved process isolation and termination supervision. Killing a process cannot undo external effects. |
+| Competing processes | Use a [Windows byte lock](https://docs.python.org/3.13/library/msvcrt.html) plus database constraints. No takeover on heartbeat alone. Assumes cooperative local processes and a trusted Windows account. Do not expose the loopback UI to other users. |
+
+## Resource feasibility and measurement
+
+The standard-library approach avoids a second runtime, scheduler thread pool and duplicate persistent queue. Streamlit may dominate idle usage. The combined budget remains unmeasured. Treat a miss as a reason to profile and revisit feasibility before acceptance.
+
+On the target laptop, measure a UI-only baseline and then three fresh combined runs against an isolated v2 database. Open one browser tab, visit both pages, leave one future daily schedule and no runnable work. Warm up 60 seconds. Sample both Python PIDs together every five seconds for ten minutes (120 samples per run) using an independent local PowerShell observer with refreshed [WorkingSet64](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.process.workingset64) and TotalProcessorTime. Include any application child processes. Exclude the browser, terminal and observer. Sum bytes before dividing by 1,048,576. Shared pages may count twice. Record median, p95, maximum, workload and versions. Missing samples or unexpected exits invalidate a run.
+
+Provisional pass requires every combined idle sample below 300 MiB in all three runs, worker CPU time below 1% of one core averaged per run, no more than 13 idle due scans per minute and no idle writes except heartbeat updates. Separately measure 20 idle manual submissions while awake with a healthy DB. Require p95 claim latency ≤6 seconds and no duplicates. Report busy peaks separately.
+
+## Implementation milestones and acceptance gates
+
+All phases require implementation approval. Use isolated synthetic data and the explicit venv interpreter. Retain existing core and bounded UI regression coverage. No external actions in these phases.
+
+| Phase | Scope | Acceptance evidence required |
+|---|---|---|
+| 4.2 | Schema v2, repositories and transition services | Fresh and populated v1 fixtures reach v2 once. Compare all original rows, check integrity and foreign keys, inject migration failure and verify rollback. Reject invalid states, duplicate slots, overlapping claims and incompatible schemas. Verify isolated backup recovery. |
+| 4.3 | On-demand worker, manual read-only health handler, ownership and recovery | Two real processes yield one owner. Duplicate submissions yield one execution. Exercise Ctrl+C, forced exits before and after commit, busy DB, safe retries and exhausted budgets. No duplicate effect, stale-lock theft or orphaned active attempts after recovery. Worker runs without Streamlit. |
+| 4.4 | Recurrence, approval service and policy enforcement | Fake-clock tests cover all three rules, DST, long sleep, clock reversal, grace and batch caps. Exercise cancellation, deadline overrun, stale ownership, denial, tampering, expiration and concurrent grant consumption. Simulate uncertain delivery locally and verify zero automatic retries. Reject unregistered handlers and detect outbound calls. |
+| 4.5 | Automation and System Health pages, monitoring and release review | AppTest verifies reruns never spawn or duplicate work, offline and stale indicators, failure redaction and missing DB behavior. Verify history after restart, no sentinel leakage, clean shutdown and all resource and latency gates above. Record results and unresolved risks before activation. |
+
+Phase 4.1 evidence is limited to the earlier temporary single-process lock and WAL probes and environment inspection. No implementation-phase tests or resource measurements have been performed.
