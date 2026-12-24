@@ -6,7 +6,7 @@ A lightweight, local-first personal career management and automation workspace b
 
 - **Runtime:** Python 3.13.9 (isolated in `.venv/`)
 - **UI:** Streamlit (`1.68.0`, bound to `127.0.0.1`, telemetry disabled)
-- **Persistence:** SQLite (Python built-in `sqlite3`; schema deferred to Phase 3.2)
+- **Persistence:** SQLite schema v2. Existing v1 workspaces require the [explicit offline upgrade](docs/DATABASE.md).
 - **Testing:** `pytest` (`9.2.0`)
 - **Automation Tooling:** [Python standard library and SQLite](docs/AUTOMATION.md) selected for future implementation. [n8n integration superseded](docs/N8N.md).
 - **Version Control:** Git (private repository)

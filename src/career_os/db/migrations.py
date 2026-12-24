@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from career_os.db.connection import open_connection, transaction
+from career_os.db import automation_schema
 
 GOAL_STATUSES: tuple[str, ...] = ("active", "paused", "completed", "archived")
 TASK_STATUSES: tuple[str, ...] = ("todo", "in_progress", "blocked", "done", "cancelled")
@@ -76,6 +77,7 @@ MIGRATIONS: tuple[Migration, ...] = (
         description="Initial schema: app_settings, goals, tasks",
         statements=_SCHEMA_V1_STATEMENTS,
     ),
+    Migration(2, "Automation persistence", automation_schema.STATEMENTS),
 )
 
 LATEST_SCHEMA_VERSION: int = MIGRATIONS[-1].version if MIGRATIONS else 0
@@ -114,11 +116,29 @@ def get_schema_version(conn: sqlite3.Connection) -> int:
 def require_current_schema(conn: sqlite3.Connection) -> None:
     """Check compatibility and required columns without modifying the database."""
     version = get_schema_version(conn)
+    if version == 1:
+        raise UnsupportedSchemaVersionError(
+            "Migration required. Stop Streamlit and workers, then run "
+            ".venv/Scripts/python.exe -m career_os.db.migrate --offline from the project root."
+        )
     if version != LATEST_SCHEMA_VERSION:
         raise UnsupportedSchemaVersionError(
             f"Database schema version {version} is unsupported. "
             f"Use a compatible Career OS release (expected {LATEST_SCHEMA_VERSION})."
         )
+    _validate_base(conn, version)
+    definitions = {row[0] for row in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE tbl_name LIKE 'automation_%'"
+    )}
+    if not definitions.issuperset(automation_schema.STATEMENTS):
+        raise sqlite3.DatabaseError("Incomplete automation schema.")
+
+
+def _validate_base(conn: sqlite3.Connection, version: int) -> None:
+    if [r[0] for r in conn.execute(
+        "SELECT version FROM schema_migrations ORDER BY version"
+    )] != list(range(1, version + 1)):
+        raise sqlite3.DatabaseError("Invalid migration history.")
     conn.execute("SELECT key, value, updated_at FROM app_settings LIMIT 0")
     conn.execute("SELECT id, title, description, status, target_date, created_at, "
                  "updated_at FROM goals LIMIT 0")
@@ -126,48 +146,49 @@ def require_current_schema(conn: sqlite3.Connection) -> None:
                  "completed_at, created_at, updated_at FROM tasks LIMIT 0")
 
 
-def apply_migrations(conn: sqlite3.Connection) -> int:
-    """Apply all pending migrations atomically and return the current schema version."""
-    current_version = get_schema_version(conn)
-    if current_version == 0 and conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' "
-        "AND name != 'schema_migrations' LIMIT 1"
-    ).fetchone():
-        raise sqlite3.DatabaseError("Unrecognized database. Check CAREER_OS_ROOT.")
-    _ensure_migrations_table(conn)
+def _check_foreign_keys(conn: sqlite3.Connection) -> None:
+    if conn.execute("PRAGMA foreign_key_check").fetchone():
+        raise sqlite3.IntegrityError("Invalid database relationships.")
 
-    if current_version > LATEST_SCHEMA_VERSION:
-        raise UnsupportedSchemaVersionError(
-            f"Database schema version {current_version} is newer than supported "
-            f"version {LATEST_SCHEMA_VERSION}. Use a compatible Career OS release."
+
+def _install(conn: sqlite3.Connection, previous: int) -> int:
+    """Called inside the fresh or verified offline transaction only."""
+    if previous:
+        _validate_base(conn, previous)
+    else:
+        _ensure_migrations_table(conn)
+    for migration in MIGRATIONS[previous:]:
+        for statement in migration.statements:
+            conn.execute(statement)
+        conn.execute(
+            "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+            (migration.version, migration.description, utc_now_iso()),
         )
-
-    applied_versions = {
-        int(row["version"])
-        for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
-    }
-
-    for migration in MIGRATIONS:
-        if migration.version in applied_versions:
-            continue
-        with transaction(conn):
-            for statement in migration.statements:
-                conn.execute(statement)
-            conn.execute(
-                "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-                (migration.version, migration.description, utc_now_iso()),
-            )
-        current_version = migration.version
-
     require_current_schema(conn)
-    return current_version
+    _check_foreign_keys(conn)
+    return LATEST_SCHEMA_VERSION
+
+
+def apply_migrations(conn: sqlite3.Connection) -> int:
+    """Initialize empty databases. Existing versions require offline authorization."""
+    if get_schema_version(conn):
+        require_current_schema(conn)
+        return LATEST_SCHEMA_VERSION
+    with transaction(conn, immediate=True):
+        if get_schema_version(conn):
+            require_current_schema(conn)
+            return LATEST_SCHEMA_VERSION
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1"
+        ).fetchone():
+            raise sqlite3.DatabaseError("Unrecognized database. Check CAREER_OS_ROOT.")
+        return _install(conn, 0)
 
 
 def initialize_database(db_path: Path | str) -> int:
-    """Create parent directory if needed and apply pending migrations safely."""
+    """Initialize a fresh workspace or validate a current database."""
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Avoid changing the journal mode of an unrelated or incompatible database.
     with open_connection(path, enable_wal=False) as conn:
         version = apply_migrations(conn)
         conn.execute("PRAGMA journal_mode = WAL")

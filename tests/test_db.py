@@ -68,7 +68,7 @@ def test_repeated_initialization_is_idempotent_and_preserves_data(tmp_path: Path
         settings_count = conn.execute("SELECT COUNT(*) FROM app_settings").fetchone()[0]
         goals_count = conn.execute("SELECT COUNT(*) FROM goals").fetchone()[0]
 
-    assert migrations_count == 1
+    assert migrations_count == LATEST_SCHEMA_VERSION
     assert settings_count == 1
     assert goals_count == 1
 

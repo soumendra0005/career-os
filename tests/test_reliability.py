@@ -83,7 +83,7 @@ def test_unusable_database(workspace, monkeypatch, failure, hint):
         initialize_database(path)
         with open_connection(path) as conn:
             if failure == "future":
-                conn.execute("UPDATE schema_migrations SET version = ?",
+                conn.execute("UPDATE schema_migrations SET version = ? WHERE version = 2",
                              (LATEST_SCHEMA_VERSION + 1,))
             else:
                 conn.execute("ALTER TABLE tasks RENAME TO missing_tasks")

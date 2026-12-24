@@ -24,7 +24,11 @@
 
 ## Current Phase
 
-- **Phase 4.1 — [Python-native design and feasibility](AUTOMATION.md) complete.** ADR-011 accepted. Python standard-library scheduling with SQLite approved. Local primitives checked. Combined idle memory and multi-process behavior remain unverified. Awaiting implementation approval.
+- **Phase 4.2 — [Automation database and persistence](DATABASE.md) complete.** The user confirmed automated local acceptance and all 10 manual browser checks passed. System Health showed v2, Connected and Initialized. Sample goals, tasks and relationships survived migration. The user confirmed server shutdown and temporary workspace cleanup. **Actual workspace migration remains pending separate authorization.**
+
+- **Final integrity review** — Corrected five defects covering policy changes, clock rollback, transient failure handling, stale snapshots and ledger triggers. Verified rollback, restoration, competing claims and single-use approvals. The final isolated run passed 81 core tests with 1 deselected in 6.80s. The separate UI regression passed 1 with 2 deselected in 3.08s. [Disposable acceptance](DATABASE.md#isolated-phase-42-acceptance) passed with Streamlit AppTest and the offline CLI.
+
+- **Phase 4.1 — [Python-native design and feasibility](AUTOMATION.md) complete.** ADR-011 accepted. Python standard-library scheduling with SQLite approved. Combined idle memory and multi-process behavior remain unverified.
 
 - **[n8n plan superseded](N8N.md).** Unresolved dependency risks ruled out integration. The local installation remains inactive.
 
@@ -32,7 +36,6 @@
 
 Follow the [phase acceptance gates](AUTOMATION.md#implementation-milestones-and-acceptance-gates) in order.
 
-- **4.2** — Additive schema v2, repositories, transition and migration tests.
 - **4.3** — Manual worker, exclusive ownership, shutdown and recovery.
 - **4.4** — Bounded schedules, policy enforcement and single-use approvals.
 - **4.5** — Automation and System Health integration, monitoring and resource validation.
@@ -45,4 +48,4 @@ Follow the [phase acceptance gates](AUTOMATION.md#implementation-milestones-and-
   5. Application Tracking
   6. Interview Preparation
   7. System Maintenance
-- Keep n8n inactive. Phase 4.2 requires separate implementation approval.
+- Keep n8n inactive. Phase 4.3 requires separate implementation approval.

@@ -17,3 +17,9 @@
 ### ADR-011 consequences
 
 Leave the installed n8n tree inactive. ADR-011 supersedes the earlier deferral in the resource policy and the legacy Automation placeholder text. The placeholder can be updated during Phase 4.5. This supersedes the future n8n integration assumption in ADR-002 and ADR-004 while retaining the existing runtime choices. No new scheduler package is justified. In-memory timers require restart reconciliation and APScheduler would still need application-level approvals and deduplication. We own DST, missed-run and crash tests. Revisit scheduling libraries if calendar requirements expand. On-demand operation means no execution while the worker is stopped. The combined memory target remains a release gate to measure.
+
+### ADR-011 · Accepted Phase 4.2 clarifications
+
+Fresh databases initialize at v2. Streamlit must refuse v1 with [offline migration instructions](DATABASE.md). Require stopped clients, exclusive SQLite access and a unique verified snapshot before applying transactional DDL. Failure to verify the backup aborts the upgrade.
+
+An expired unused grant and its queued execution change together. Keep the expired record. Return to awaiting_approval with a new approval required while the execution deadline is valid, otherwise expire the execution. Serialize expiration and claim. Revalidate action binding, identity, grant validity and deadline immediately before consumption. Uncertain effects always require reconciliation.

@@ -21,6 +21,15 @@ def backup_database(
     source_path = Path(source_db_path).resolve()
     if not source_path.is_file():
         raise FileNotFoundError(f"Source database does not exist: {source_path}")
+    with open_connection(source_path, read_only=True) as source:
+        return snapshot_connection(source, source_path, backup_dir, backup_name)
+
+
+def snapshot_connection(source: sqlite3.Connection, source_path: Path,
+                        backup_dir: Path | str, backup_name: str | None) -> Path:
+    """Reuse an already locked source without opening a competing connection."""
+    if source.in_transaction:
+        raise ValueError("Finish the source transaction before backup.")
 
     target_dir = Path(backup_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -44,11 +53,10 @@ def backup_database(
 
     with TemporaryDirectory(dir=target_dir) as staging:
         temporary = Path(staging) / "snapshot.db"
-        with open_connection(source_path, read_only=True) as source:
-            with open_connection(temporary, enable_wal=False) as destination:
-                source.backup(destination, progress=check_busy)
-                if destination.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                    raise sqlite3.DatabaseError("Backup integrity check failed.")
+        with open_connection(temporary, enable_wal=False) as destination:
+            source.backup(destination, progress=check_busy)
+            if destination.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("Backup integrity check failed.")
         # Publish only a closed, verified copy. Never replace an existing file.
         if os.name == "nt":
             temporary.rename(target_path)

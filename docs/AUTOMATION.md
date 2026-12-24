@@ -28,7 +28,9 @@ Streamlit calls services to create requests, decide approvals, cancel and read s
 3. At each wake, process up to 20 schedules and one eligible execution inline. No parallel dispatch, detached tasks or handler subprocesses. Wait on the stop event until the earliest actionable due time, retry, expiration or heartbeat, capped at five seconds for UI changes. Recompute UTC after every wake. Ignore blocked rows when finding the next wake. After a full batch wait at least one second before draining more. On database failure delay 1, 2, 4, then up to 30 seconds. Suspend dispatch on lost ownership or persistent storage failure.
 4. Ctrl+C sets a stop event. Stop claiming, signal the current handler at checkpoints, finish or roll back its unit of work, persist the outcome and close handles in finally. Leave untouched requests queued. A stuck handler retains ownership. Forced termination invokes crash recovery on the next launch.
 
-## Proposed migration 2
+## Schema v2
+
+Phase 4.2 implements this persistence foundation. [Offline upgrade and recovery](DATABASE.md) describes the approved migration boundary. Fresh initialization applies both versions atomically. Streamlit refuses existing v1 databases with an actionable message. Only the explicit offline operation may upgrade v1. Stop all clients and take exclusive access before producing a unique verified backup. Abort before DDL on backup or verification failure.
 
 Use the existing MIGRATIONS sequence and schema_migrations ledger. Stop both processes, verify a snapshot via the existing backup helper, validate v1 and run additive DDL plus ledger insert in one explicit transaction. Extend required-column checks and validate foreign keys before commit. Roll back any failure. Preserve v1 tables and rows unchanged. Test fresh initialization and upgrades. Older clients reject v2. Verify recovery in a separate directory before considering any approved restore.
 
@@ -59,6 +61,8 @@ Use the existing per-thread connections, WAL, foreign keys and 5000 ms busy time
 
 ## Execution state machine
 
+The Phase 4.2 input digest pins the workflow revision, opaque input reference and trusted consent, policy version and replay-safety settings at enqueue. Policy changes invalidate an existing retry. When a claim observes a future heartbeat, dispatch stops and all live grants are invalidated in the same transaction.
+
 | From | Allowed next states and guard |
 |---|---|
 | New request | queued after validation, or awaiting_approval when policy requires consent. Duplicate key returns the original execution. |
@@ -67,6 +71,8 @@ Use the existing per-thread connections, WAL, foreign keys and 5000 ms busy time
 | running | succeeded on durable completion, retry_wait on a safe transient failure, failed on permanent error or exhausted budget, cancelled on confirmed safe stop, timed_out on confirmed deadline stop, needs_review if the effect is uncertain. |
 | needs_review | Remains blocked until human reconciliation records verified success as succeeded, confirmed absence as failed or confirmed abandonment without effect as cancelled. Never transition directly to dispatch. |
 | succeeded, failed, cancelled, timed_out, expired, denied | Terminal. Keep immutable. A fresh request requires a new key and any applicable new approval. |
+
+**Approved expiration rule.** At or after the expiration second, a queued execution with an unused grant must mark the grant expired and return to awaiting_approval in one immediate transaction. If the execution deadline has arrived, expire both instead. Preserve the old record. Require a fresh approval ID and preview digest for another decision. The same check runs inside the claim transaction. Revalidate execution identity, decision actor, action scope, policy version, time window and execution deadline before single-use consumption. A pending undecided request that expires ends its execution. No background expiry loop runs in Phase 4.2.
 
 Cancellation is a timestamped request until acknowledged. Close pending or granted approvals on withdrawal or expiry in the same transaction. Revoke changed inputs and require a new request. Recheck approvals for retries without moving available_utc earlier. On restart, a provably uncommitted local attempt may follow the safe retry path. Mark its attempt interrupted even if the execution expires. Never infer that an external effect failed from a missing receipt.
 
@@ -130,4 +136,4 @@ All phases require implementation approval. Use isolated synthetic data and the 
 | 4.4 | Recurrence, approval service and policy enforcement | Fake-clock tests cover all three rules, DST, long sleep, clock reversal, grace and batch caps. Exercise cancellation, deadline overrun, stale ownership, denial, tampering, expiration and concurrent grant consumption. Simulate uncertain delivery locally and verify zero automatic retries. Reject unregistered handlers and detect outbound calls. |
 | 4.5 | Automation and System Health pages, monitoring and release review | AppTest verifies reruns never spawn or duplicate work, offline and stale indicators, failure redaction and missing DB behavior. Verify history after restart, no sentinel leakage, clean shutdown and all resource and latency gates above. Record results and unresolved risks before activation. |
 
-Phase 4.1 evidence is limited to the earlier temporary single-process lock and WAL probes and environment inspection. No implementation-phase tests or resource measurements have been performed.
+Phase 4.2 verification covers only isolated persistence, lock and transition tests and existing regressions. See [progress](PROGRESS.md). Process lifecycle, runtime resource measurements and release gates remain deferred.

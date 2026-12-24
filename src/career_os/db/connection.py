@@ -16,14 +16,15 @@ def connect(
     busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
     read_only: bool = False,
     enable_wal: bool = True,
+    existing: bool = False,
 ) -> sqlite3.Connection:
     """Open a single-threaded SQLite connection with foreign keys enforced.
 
     Never shares a global connection and never disables SQLite thread-safety checks.
     """
-    if read_only:
+    if read_only or existing:
         path = Path(db_path).resolve()
-        uri = f"{path.as_uri()}?mode=ro"
+        uri = f"{path.as_uri()}?mode={'ro' if read_only else 'rw'}"
         conn = sqlite3.connect(
             uri,
             uri=True,
@@ -57,6 +58,7 @@ def open_connection(
     busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
     read_only: bool = False,
     enable_wal: bool = True,
+    existing: bool = False,
 ) -> Iterator[sqlite3.Connection]:
     """Context manager that opens and always closes a SQLite connection."""
     conn = connect(
@@ -64,6 +66,7 @@ def open_connection(
         busy_timeout_ms=busy_timeout_ms,
         read_only=read_only,
         enable_wal=enable_wal,
+        existing=existing,
     )
     try:
         yield conn
@@ -72,13 +75,13 @@ def open_connection(
 
 
 @contextmanager
-def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def transaction(conn: sqlite3.Connection, *, immediate: bool = False) -> Iterator[sqlite3.Connection]:
     """Execute SQL statements inside an explicit atomic transaction."""
-    conn.execute("BEGIN;")
+    conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
     try:
         yield conn
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK;")
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
-    else:
-        conn.execute("COMMIT;")
